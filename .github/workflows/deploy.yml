@@ -1,124 +1,120 @@
 name: Deploy
 on:
   push:
-    branches: [dev, stage, main]
+    branches: [dev, stage]
     tags: ['v*']
-  schedule:
-    - cron: '23 */2 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
+
+# Every release tag shares one production lane, so two tags never deploy at once.
 concurrency:
-  group: interview-deployment
-  queue: max
+  group: ${{ github.ref_type == 'tag' && 'deploy-production' || format('deploy-{0}', github.ref) }}
+  cancel-in-progress: false
+
 jobs:
   select:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       target: ${{ steps.select.outputs.target }}
       tag: ${{ steps.select.outputs.tag }}
-      dev_sha: ${{ steps.select.outputs.dev_sha }}
-      stage_sha: ${{ steps.select.outputs.stage_sha }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - id: select
         shell: bash
         env:
-          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
-          initialized=$(jq -r 'any(.[][]; (.tag_name == "v1.0.0" and .draft == false))' <<<"$releases")
-          if [[ "$GITHUB_REF" != refs/heads/main && "$initialized" != true ]]; then
-            echo 'First deployment must run from main. Branch previews are included in bootstrap.' >>"$GITHUB_STEP_SUMMARY"
-            if [[ "$GITHUB_REF" == refs/tags/* ]]; then exit 1; fi
-            exit 0
-          fi
+          set -Eeuo pipefail
+          semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           case "$GITHUB_REF" in
-            refs/heads/main)
-              if [[ "$initialized" == true ]]; then
-                echo 'Initial release already exists.'
-                exit 0
-              fi
-              target=bootstrap
-              tag=v1.0.0
-              if git rev-parse --verify -q "refs/tags/$tag" >/dev/null; then
-                test "$(git rev-list -1 "$tag")" = "$(git rev-parse HEAD)"
-              fi ;;
-            refs/heads/dev|refs/heads/stage) target="$GITHUB_REF_NAME"; tag='' ;;
+            refs/heads/dev|refs/heads/stage)
+              target="$GITHUB_REF_NAME"
+              tag='' ;;
             refs/tags/*)
               tag="$GITHUB_REF_NAME"
-              [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+              [[ "$tag" =~ $semver ]] || { echo "::error::Release tags look like vMAJOR.MINOR.PATCH, not $tag"; exit 1; }
               scripts/ci/check-release.sh
               target=production ;;
-            *) exit 1 ;;
+            *)
+              echo "::error::Deploy runs on dev, stage or a vX.Y.Z tag, not $GITHUB_REF"
+              exit 1 ;;
           esac
-          if [[ "$HAS_TOKEN" != true ]]; then
-            echo 'Waiting for the CLOUDFLARE_API_TOKEN repository secret.' >>"$GITHUB_STEP_SUMMARY"
-            if [[ "$target" == production ]]; then exit 1; fi
-            exit 0
-          fi
-          if [[ "$target" == bootstrap ]]; then
-            echo "dev_sha=$(git rev-parse origin/dev)" >>"$GITHUB_OUTPUT"
-            echo "stage_sha=$(git rev-parse origin/stage)" >>"$GITHUB_OUTPUT"
-          fi
           echo "target=$target" >>"$GITHUB_OUTPUT"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
   production:
     needs: select
-    if: >-
-      contains(fromJSON('["production","bootstrap"]'), needs.select.outputs.target)
+    if: needs.select.outputs.target == 'production'
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/environment.yml
     with:
       environment: production
       revision: ${{ github.sha }}
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
   dev:
-    needs: [select, production]
-    if: >-
-      !cancelled() && (needs.select.outputs.target == 'dev' ||
-      (needs.select.outputs.target == 'bootstrap' && needs.production.result == 'success'))
+    needs: select
+    if: needs.select.outputs.target == 'dev'
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/environment.yml
     with:
       environment: dev
-      revision: ${{ needs.select.outputs.dev_sha || github.sha }}
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      revision: ${{ github.sha }}
   stage:
-    needs: [select, dev]
-    if: >-
-      !cancelled() && (needs.select.outputs.target == 'stage' ||
-      (needs.select.outputs.target == 'bootstrap' && needs.dev.result == 'success'))
+    needs: select
+    if: needs.select.outputs.target == 'stage'
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/environment.yml
     with:
       environment: stage
-      revision: ${{ needs.select.outputs.stage_sha || github.sha }}
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      revision: ${{ github.sha }}
   release:
-    needs: [select, production, stage]
-    if: >-
-      !cancelled() && needs.production.result == 'success' &&
-      (needs.select.outputs.target == 'production' || needs.stage.result == 'success')
+    needs: [select, production]
+    if: needs.select.outputs.target == 'production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
-    runs-on: ubuntu-latest
     steps:
       - name: Record the verified release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.select.outputs.tag }}
         run: |
+          set -Eeuo pipefail
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          fi
+  alert:
+    needs: [select, production, release]
+    if: (failure() || cancelled()) && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          title='Production deploy failed'
+          body="Deploy of $GITHUB_REF_NAME ($GITHUB_SHA) failed, was cancelled or was rolled back: $run_url"
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title |
+            jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
           fi
