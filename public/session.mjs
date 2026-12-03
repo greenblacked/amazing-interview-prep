@@ -92,3 +92,82 @@ export function createSession({
 export function remainingMs(session, now = Date.now()) {
   return Math.max(0, session.deadlineAt - now);
 }
+
+export const APP_TITLE = "Amazing Interview Prep — Practice Studio";
+export const WARNING_MINUTES = [10, 5, 1];
+
+/** The smallest warning threshold (in minutes) that the time left has reached, or null. */
+export function warningThreshold(ms) {
+  if (!(ms > 0)) return null;
+  return [...WARNING_MINUTES].sort((a, b) => a - b).find(t => ms <= t * 60_000) ?? null;
+}
+
+export function warningText(threshold) {
+  return {
+    10: "Less than 10 minutes left. Start wrapping up your current answer.",
+    5: "Less than 5 minutes left.",
+    1: "Less than 1 minute left. Finish your current thought.",
+  }[threshold] ?? "";
+}
+
+/** Whole minutes, rounded up: "2h", "1h 12m", "12m". */
+export function formatDuration(ms) {
+  const total = Math.max(0, Math.ceil(ms / 60_000));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  if (hours && minutes) return `${hours}h ${minutes}m`;
+  if (hours) return `${hours}h`;
+  return `${minutes}m`;
+}
+
+export function documentTitle(view, ms = 0) {
+  if (view === "session") return `${formatDuration(ms)} left · Amazing Interview Prep`;
+  if (view === "time-up") return "Time is up · Amazing Interview Prep";
+  if (view === "finish") return "Session complete · Amazing Interview Prep";
+  return APP_TITLE;
+}
+
+/** Unfinished sessions that still have time left, newest first. */
+export function resumableSessions(entries, now = Date.now()) {
+  return entries
+    .filter(({ session }) => session?.status === "in-progress" && remainingMs(session, now) > 0)
+    .sort((a, b) => (b.session.startedAt ?? 0) - (a.session.startedAt ?? 0));
+}
+
+const CONFIDENCE_LABELS = {
+  strong: "I felt strong and clear",
+  mixed: "I had a good start, with gaps",
+  stuck: "I got stuck or lost structure",
+};
+
+export function notesMarkdown(session, { trackName = session.track } = {}) {
+  const started = new Date(session.startedAt).toISOString().slice(0, 16).replace("T", " ");
+  const status = session.status === "complete"
+    ? (session.expired ? "Ended when time ran out" : "Complete")
+    : "In progress";
+  const blocks = [
+    `# Interview notes: ${trackName}, ${session.level}`,
+    `- Session: ${String(session.attempt + 1).padStart(2, "0")}\n- Started: ${started} UTC\n- Status: ${status}`,
+  ];
+  (session.questions ?? []).forEach((question, index) => {
+    const review = question.selfReview ?? {};
+    blocks.push(
+      `## ${index + 1}. ${question.title}`,
+      `Type: ${question.kind ?? "Practical"}`,
+      `${question.prompt}`,
+      "### Your notes",
+      (question.notes ?? "").trim() || "_No notes._",
+      "### Self-review",
+      `- How it felt: ${CONFIDENCE_LABELS[review.confidence] ?? "Not recorded"}\n` +
+        `- What went well: ${(review.strengths ?? "").trim() || "Not recorded"}\n` +
+        `- What to improve: ${(review.improve ?? "").trim() || "Not recorded"}\n` +
+        `- Reviewed: ${question.reviewed ? "yes" : "no"}`,
+    );
+  });
+  return blocks.join("\n\n") + "\n";
+}
+
+export function notesFileName(session) {
+  const date = new Date(session.startedAt).toISOString().slice(0, 10);
+  return `interview-notes-${session.track}-${session.level.toLowerCase().replace(/\W+/g, "-")}-${date}.md`;
+}
