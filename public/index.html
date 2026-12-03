@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f7f5f0" />
+    <meta name="color-scheme" content="only light" />
     <meta
       name="description"
       content="A focused interview practice studio for deliberate, two-hour preparation sessions."
@@ -74,6 +75,7 @@
               role="radiogroup"
               aria-label="Experience level"
             ></div>
+            <p id="clock-note" class="clock-note">The two-hour clock starts when you begin and keeps running if you leave. It can't be paused.</p>
             <div class="setup-footer">
               <p id="track-description" class="track-description"></p>
               <button id="start-button" class="button button-primary">
@@ -91,11 +93,11 @@
         <section id="session-view" class="session-view" hidden>
           <div class="session-topline">
             <button id="back-button" class="text-button">
-              Session overview
+              Leave session (clock keeps running)
             </button>
             <div class="session-meta">
               <span id="session-track-label"></span
-              ><span class="meta-divider">/</span
+              ><span class="meta-divider" aria-hidden="true">/</span
               ><span id="session-level-label"></span
               ><span class="meta-pill"
                 >SESSION <b id="attempt-number"></b
@@ -113,6 +115,8 @@
             value="120"
             aria-label="Session time remaining"
           ></progress>
+          <p id="time-warning" class="time-warning" role="status" aria-live="polite"></p>
+          <section id="time-up" class="time-up" aria-labelledby="time-up-title" hidden><div><h2 id="time-up-title" tabindex="-1">Time is up</h2><p id="time-up-text">Your notes are saved on this device.</p></div><button id="time-up-continue" type="button" class="button button-primary">Continue</button></section>
           <div class="workspace">
             <aside class="question-rail" aria-label="Session questions">
               <div class="rail-heading">
@@ -122,6 +126,7 @@
                 </div>
                 <span id="progress-count" class="progress-count">01 / 12</span>
               </div>
+              <p id="rail-current-title" class="rail-current-title" aria-hidden="true"></p>
               <progress id="question-progress" class="timer-progress" aria-label="Position in interview" max="12" value="1"></progress>
               <nav
                 id="question-nav"
@@ -178,18 +183,6 @@
                   <div id="practice-answer-body" class="rubric-content"></div>
                 </details>
               </div>
-              <div class="question-controls">
-                <button id="previous-button" class="button button-quiet">
-                  Previous
-                </button>
-                <div class="control-right">
-                  <span id="question-time-hint"
-                    >20 minutes for this prompt. Notes save as you type.</span
-                  ><button id="next-button" class="button button-primary">
-                    Next prompt
-                  </button>
-                </div>
-              </div>
             </section>
             <aside class="notes-column">
               <div class="notes-card">
@@ -213,8 +206,14 @@
                 ></textarea>
                 <div class="notes-bottom">
                   <span id="note-count">0 words</span
-                  ><span>PRIVATE TO THIS DEVICE</span>
+                  ><span id="notes-privacy">PRIVATE TO THIS DEVICE</span>
                 </div>
+                <label class="review-check"
+                  ><input id="reviewed-check" type="checkbox" /><span
+                    >Mark this prompt reviewed</span
+                  ></label
+                >
+                <button id="download-notes" type="button" class="button button-quiet download-notes" hidden>Download notes (.md)</button>
               </div>
               <details class="rubric-card" id="rubric-details">
                 <summary>
@@ -248,15 +247,22 @@
                     id="improve-input"
                     class="review-input"
                     placeholder="One thing to try next time..."
-                  ></textarea
-                  ><label class="review-check"
-                    ><input id="reviewed-check" type="checkbox" /><span
-                      >Mark this prompt reviewed</span
-                    ></label
-                  >
+                  ></textarea>
                 </div>
               </details>
             </aside>
+            <div class="question-controls">
+              <button id="previous-button" class="button button-quiet">
+                Previous
+              </button>
+              <div class="control-right">
+                <span id="question-time-hint"
+                  >20 minutes for this prompt.</span
+                ><button id="next-button" class="button button-primary">
+                  Next prompt
+                </button>
+              </div>
+            </div>
           </div>
         </section>
         <section id="finish-view" class="finish-view" hidden>
@@ -269,11 +275,12 @@
             <div class="finish-actions">
               <button id="return-home" class="button button-quiet">
                 Back to studio</button
+              ><button id="finish-download" type="button" class="button button-quiet">Download notes (.md)</button
               ><button id="new-session" class="button button-primary">
                 Practice again
               </button>
             </div>
-            <p class="privacy-note">
+            <p id="privacy-note" class="privacy-note">
               Your notes stay in this browser, on this device.
             </p>
           </div>
@@ -289,19 +296,22 @@
         ><span>TWO-HOUR MOCK INTERVIEW</span>
       </footer>
     </div>
-    <dialog id="help-dialog" class="help-dialog">
+    <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
       <button id="close-help" class="dialog-close" aria-label="Close">×</button>
       <div class="eyebrow">SESSION FORMAT</div>
-      <h2>Your two-hour interview</h2>
+      <h2 id="help-title">Your two-hour interview</h2>
       <p>
         Spend 40 minutes on four opening questions and their follow-ups. Then use 80 minutes for four practical cases. Each item has its own notes and review rubric.
       </p>
       <p>
-        Your progress and notes are saved locally in this browser. There are no
-        accounts and nothing is sent anywhere.
+        The two-hour clock starts when you begin and keeps running if you leave the session. It can't be paused.
+      </p>
+      <p>
+        Your notes are saved in this browser when it allows local storage. If it doesn't, the studio tells you and you can download them. There are no accounts and nothing is sent anywhere.
       </p>
       <button id="help-done" class="button button-primary">Got it</button>
     </dialog>
+    <dialog id="finish-dialog" class="help-dialog confirm-dialog" aria-labelledby="finish-dialog-title" aria-describedby="finish-dialog-text"><h2 id="finish-dialog-title">End this session now?</h2><p id="finish-dialog-text"></p><div class="dialog-actions"><button id="finish-cancel" type="button" class="button button-quiet" autofocus>Keep practicing</button><button id="finish-confirm" type="button" class="button button-primary">End session</button></div></dialog>
     <noscript
       ><p class="noscript">
         This practice studio needs JavaScript to save your session locally.
