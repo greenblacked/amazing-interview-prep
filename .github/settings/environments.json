@@ -1,0 +1,41 @@
+{
+  "environments": [
+    {
+      "name": "dev",
+      "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+      },
+      "policies": [
+        { "name": "dev", "type": "branch" }
+      ],
+      "secrets": ["CLOUDFLARE_API_TOKEN"],
+      "variables": ["CLOUDFLARE_ACCOUNT_ID"]
+    },
+    {
+      "name": "stage",
+      "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+      },
+      "policies": [
+        { "name": "stage", "type": "branch" }
+      ],
+      "secrets": ["CLOUDFLARE_API_TOKEN"],
+      "variables": ["CLOUDFLARE_ACCOUNT_ID"]
+    },
+    {
+      "name": "production",
+      "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+      },
+      "policies": [
+        { "name": "v*", "type": "tag" }
+      ],
+      "secrets": ["CLOUDFLARE_API_TOKEN"],
+      "variables": ["CLOUDFLARE_ACCOUNT_ID"]
+    }
+  ],
+  "absent_repository_secrets": ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
+}
