@@ -89,12 +89,14 @@ usage_error() {
   exit 2
 }
 
+# shellcheck disable=SC2329 # invoked by trap
 cleanup() {
   if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
     rm -rf "$TMP_DIR"
   fi
 }
 
+# shellcheck disable=SC2329 # invoked by trap
 on_error() {
   err "unexpected failure at line $1"
 }

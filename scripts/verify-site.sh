@@ -37,6 +37,7 @@ tmp=''
 [[ "$interval" =~ ^[1-9][0-9]*$ ]] || { echo "::error::VERIFY_INTERVAL must be a positive integer" >&2; exit 2; }
 
 tmp=$(mktemp -d)
+# shellcheck disable=SC2329 # invoked by trap
 cleanup() {
   rm -rf -- "$tmp"
 }
