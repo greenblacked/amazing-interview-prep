@@ -1,0 +1,313 @@
+name: Cut release
+
+# Cuts a production release from the Actions tab (Actions -> Cut release -> Run workflow, on main).
+# It checks main exactly as the tagged deploy will (scripts/ci/check-release.sh), creates the
+# annotated tag vX.Y.Z on the current main commit through the API, and dispatches Deploy on that
+# tag. A tag created with GITHUB_TOKEN starts no workflow by itself, but a workflow_dispatch made
+# with it does, so the dispatch is what starts the production deploy. Deploy publishes the GitHub
+# release only after the live Worker is verified.
+# It can also delete branches that main already contains (delete_branches). Untick release_tag to
+# clean up branches without releasing; tick dry_run to see the plan without changing anything.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag vX.Y.Z; leave empty for the next minor after the highest tag
+        required: false
+        default: ''
+        type: string
+      release_tag:
+        description: Create the release tag and start the production deploy
+        required: false
+        default: true
+        type: boolean
+      delete_branches:
+        description: Merged branches to delete, separated by spaces (optional)
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: Only print what would be tagged and deleted
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: cut-release
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Check where and what to run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # A failing step, not a job-level if: a skipped job reports success and would hide a
+      # dispatch from the wrong branch.
+      - name: Refuse anything but main and an empty request
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BRANCHES: ${{ inputs.delete_branches }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run Cut release on main, not $GITHUB_REF"
+            exit 1
+          fi
+          if [[ "$RELEASE_TAG" != true && -z "${BRANCHES//[[:space:]]/}" ]]; then
+            echo "::error::Nothing to do: release_tag is off and delete_branches is empty"
+            exit 1
+          fi
+
+  release:
+    name: Tag main and start the production deploy
+    needs: guard
+    if: inputs.release_tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # The tag object and refs/tags/vX.Y.Z, created through the API.
+      contents: write
+      # Dispatching deploy.yml on the new tag and reading its run.
+      actions: write
+      # check-release.sh lists the pull requests of the main commit.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Choose and validate the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -Eeuo pipefail
+          # The same shape as deploy.yml, with each part capped at nine digits so the
+          # numeric comparison below cannot overflow.
+          re='^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
+          ver_gt() {
+            local -a x y
+            local i
+            IFS=. read -r -a x <<<"${1#v}"
+            IFS=. read -r -a y <<<"${2#v}"
+            for i in 0 1 2; do
+              (( 10#${x[i]} > 10#${y[i]} )) && return 0
+              (( 10#${x[i]} < 10#${y[i]} )) && return 1
+            done
+            return 1
+          }
+          refs=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" \
+            --jq '.[] | "\(.ref | sub("^refs/tags/"; "")) \(.object.type) \(.object.sha)"')
+          tags=$(awk '{print $1}' <<<"$refs")
+          highest=''
+          while IFS= read -r t; do
+            [[ "$t" =~ $re ]] || continue
+            if [[ -z "$highest" ]] || ver_gt "$t" "$highest"; then highest=$t; fi
+          done <<<"$tags"
+          if [[ -z "$highest" ]]; then
+            echo "::error::No vX.Y.Z tag exists yet; the first release (v1.0.0) comes from the bootstrap deploy"
+            exit 1
+          fi
+          # A re-run after a failed dispatch must not cut a second tag on the same commit.
+          while read -r t type osha; do
+            [[ "$t" =~ $re ]] || continue
+            if [[ "$type" == tag ]]; then
+              osha=$(gh api "repos/$GH_REPO/git/tags/$osha" --jq .object.sha)
+            fi
+            if [[ "$osha" == "$GITHUB_SHA" ]]; then
+              echo "::error::$t already points at $GITHUB_SHA. Do not cut again; run Actions -> Deploy -> Run workflow on $t"
+              exit 1
+            fi
+          done <<<"$refs"
+          if [[ -z "$VERSION" ]]; then
+            IFS=. read -r major minor _ <<<"${highest#v}"
+            VERSION="v$major.$((10#$minor + 1)).0"
+          fi
+          if [[ ! "$VERSION" =~ $re ]]; then
+            echo "::error::version must be vX.Y.Z with no leading zeros"
+            exit 1
+          fi
+          if grep -Fxq -- "$VERSION" <<<"$tags"; then
+            echo "::error::$VERSION already exists"
+            exit 1
+          fi
+          if ! ver_gt "$VERSION" "$highest"; then
+            echo "::error::$VERSION must be greater than the highest tag $highest"
+            exit 1
+          fi
+          # A branch with the tag's name would make the short ref given to Deploy ambiguous.
+          if gh api "repos/$GH_REPO/git/ref/heads/$VERSION" --silent 2>/dev/null; then
+            echo "::error::A branch named $VERSION exists; delete it first"
+            exit 1
+          fi
+          echo "tag=$VERSION" >>"$GITHUB_OUTPUT"
+          echo "Highest existing tag: $highest; releasing $VERSION"
+
+      - name: Check main as the tagged deploy will
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::main moved to $main_sha after this run started at $GITHUB_SHA; run Cut release again"
+            exit 1
+          fi
+          GITHUB_SHA="$main_sha" bash scripts/ci/check-release.sh
+
+      - name: Create the annotated tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          # Re-read main right before tagging so the tag is the commit the deploy will check.
+          main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::main moved to $main_sha; nothing was tagged, run Cut release again"
+            exit 1
+          fi
+          tag_sha=$(gh api "repos/$GH_REPO/git/tags" \
+            -f "tag=$TAG" -f "message=Release $TAG" \
+            -f "object=$GITHUB_SHA" -f type=commit \
+            -f "tagger[name]=github-actions[bot]" \
+            -f "tagger[email]=41898282+github-actions[bot]@users.noreply.github.com" \
+            --jq .sha)
+          gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$tag_sha" --silent
+          echo "::notice::Created $TAG at $GITHUB_SHA"
+
+      - name: Start the production deploy on the tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          if ! gh workflow run deploy.yml --repo "$GH_REPO" --ref "$TAG"; then
+            echo "::error::$TAG exists but Deploy was not started. Do not cut again; run Actions -> Deploy -> Run workflow on $TAG while main is still $GITHUB_SHA."
+            exit 1
+          fi
+          url=''
+          for _ in $(seq 1 12); do
+            sleep 5
+            url=$(gh run list --repo "$GH_REPO" --workflow deploy.yml --event workflow_dispatch \
+              --branch "$TAG" --limit 1 --json url --jq '.[0].url // ""') || url=''
+            [[ -n "$url" ]] && break
+          done
+          [[ -n "$url" ]] || url="$GITHUB_SERVER_URL/$GH_REPO/actions/workflows/deploy.yml"
+          {
+            echo "## Release $TAG"
+            echo
+            echo "Tagged \`$GITHUB_SHA\` (main) as \`$TAG\` and started Deploy: $url"
+            echo
+            echo "Deploy publishes the GitHub release after the live Worker is verified. If it fails because main moved, promote again and cut the next version; if it fails for another reason while main is still \`$GITHUB_SHA\`, rerun Deploy on \`$TAG\`."
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Report the dry run
+        if: ${{ inputs.dry_run }}
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          echo "Dry run: would tag \`$GITHUB_SHA\` (main) as \`$TAG\` and start Deploy on it." >>"$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    name: Delete merged branches
+    needs: [guard, release]
+    if: >-
+      !cancelled() && needs.guard.result == 'success' &&
+      (needs.release.result == 'success' || needs.release.result == 'skipped') &&
+      inputs.delete_branches != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Deleting refs/heads/<branch> through the API.
+      contents: write
+      # Checking that no open pull request uses the branch.
+      pull-requests: read
+    steps:
+      - name: Delete branches that main already contains
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BRANCHES: ${{ inputs.delete_branches }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -Eeuo pipefail
+          read -r -a names <<<"$BRANCHES"
+          name_re='^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$'
+          failed=0
+          errf=$(mktemp)
+          trap 'rm -f "$errf"' EXIT
+          declare -A seen=()
+          echo "## Branch cleanup" >>"$GITHUB_STEP_SUMMARY"
+          for b in "${names[@]}"; do
+            [[ -z "${seen[$b]+x}" ]] || continue
+            seen[$b]=1
+            if [[ ! "$b" =~ $name_re || "$b" == *..* || "$b" == *//* || "$b" == */ \
+                  || "$b" == *.lock || "$b" == *. || "$b" == refs/* || "$b" == */.* ]]; then
+              echo "::error::Refused an invalid branch name"
+              echo "- refused: invalid name" >>"$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
+            fi
+            if [[ "$b" == main || "$b" == stage || "$b" == dev || "$b" == "$DEFAULT_BRANCH" ]]; then
+              echo "::error::$b is a long-lived branch and is never deleted"
+              echo "- \`$b\`: refused, long-lived branch" >>"$GITHUB_STEP_SUMMARY"
+              failed=1
+              continue
+            fi
+            if ! sha=$(gh api "repos/$GH_REPO/git/ref/heads/$b" --jq .object.sha 2>"$errf"); then
+              if grep -q 'HTTP 404' "$errf"; then
+                echo "::notice::$b does not exist; skipped"
+                echo "- \`$b\`: not found, skipped" >>"$GITHUB_STEP_SUMMARY"
+              else
+                echo "::error::Could not look up $b: $(head -c 200 "$errf")"
+                echo "- \`$b\`: lookup failed" >>"$GITHUB_STEP_SUMMARY"
+                failed=1
+              fi
+              continue
+            fi
+            open_head=$(gh api "repos/$GH_REPO/pulls?state=open&head=$OWNER:$b" --jq length)
+            open_base=$(gh api "repos/$GH_REPO/pulls?state=open&base=$b" --jq length)
+            if [[ "$open_head" != 0 || "$open_base" != 0 ]]; then
+              echo "::warning::$b is used by an open pull request; kept"
+              echo "- \`$b\`: kept, open pull request" >>"$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            ahead=$(gh api "repos/$GH_REPO/compare/main...$sha" --jq .ahead_by)
+            if [[ "$ahead" != 0 ]]; then
+              echo "::warning::$b has $ahead commit(s) not on main (or was squash-merged); kept"
+              echo "- \`$b\`: kept, $ahead commit(s) not on main" >>"$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if [[ "$DRY_RUN" == true ]]; then
+              echo "- \`$b\`: would delete (\`$sha\`)" >>"$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            # The API has no compare-and-delete; re-read right before to keep the window small.
+            now=$(gh api "repos/$GH_REPO/git/ref/heads/$b" --jq .object.sha)
+            if [[ "$now" != "$sha" ]]; then
+              echo "::warning::$b moved during the check; kept"
+              echo "- \`$b\`: kept, moved during the check" >>"$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$b" --silent; then
+              echo "- \`$b\`: deleted (was \`$sha\`)" >>"$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::Could not delete $b (a ruleset or branch protection may block it)"
+              echo "- \`$b\`: delete failed" >>"$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          done
+          exit "$failed"

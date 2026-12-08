@@ -44,15 +44,9 @@ Open feature PRs against dev. Promote dev to stage, then stage to main. PR valid
 
 The Strip PR attribution workflow removes tool attribution lines from pull request bodies; run it by hand with a PR number to clean one that is already open or merged.
 
-After merging to main, tag the tested commit with the next semantic version. The tagged deploy verifies the live Worker before publishing the GitHub release.
+After promoting stage to main, run **Actions → Cut release → Run workflow** on main. Leave version empty to release the next minor version after the highest vX.Y.Z tag, or enter an exact vX.Y.Z greater than every existing tag. The workflow runs the same checks as the tagged deploy: main must be the merge commit of a stage-to-main pull request with the same tree. It then creates the annotated tag on main and starts Deploy on that tag, and its run summary links the Deploy run. The tagged deploy verifies the live Worker before publishing the GitHub release. To remove branches that main already contains, list them in delete_branches, separated by spaces. A branch is deleted only when it has no commits missing from main and no open pull request uses it. main, stage and dev are never deleted. Untick release_tag to clean up branches without releasing, and tick dry_run to see the plan without changing anything. Do not run cleanup while someone is pushing to the listed branches.
 
-```sh
-git fetch origin main --tags
-git tag -a v1.0.1 origin/main -m 'Release v1.0.1'
-git push origin refs/tags/v1.0.1
-```
-
-Use the next unused tag on later releases. To restore service, use the production Worker's Deployments page in Cloudflare to roll back to the previous healthy version. Verify its revision and homepage, then revert the faulty change through dev, stage, and main and cut a new patch release. The bootstrap scheduler idles after v1.0.0 is recorded.
+To restore service, use the production Worker's Deployments page in Cloudflare to roll back to the previous healthy version. Verify its revision and homepage, then revert the faulty change through dev, stage, and main and cut a new patch release with Cut release, entering the next patch version (vX.Y.Z+1) as version. The bootstrap scheduler idles after v1.0.0 is recorded.
 
 ```sh
 curl -fsS https://interview.szolotov.com/revision.txt
