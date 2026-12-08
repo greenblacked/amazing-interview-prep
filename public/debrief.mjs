@@ -1,3 +1,4 @@
+import { levels } from "./bank.mjs";
 import { criteriaFor } from "./prep.mjs";
 import { QUESTION_MINUTES, SESSION_MINUTES } from "./session.mjs";
 
@@ -10,6 +11,15 @@ export function wordCount(text = "") {
 export function addTime(question, ms) {
   const add = Math.min(Math.max(0, Number(ms) || 0), SESSION_MINUTES * 60_000);
   return (Number(question?.spentMs) || 0) + add;
+}
+
+export function spentMinutes(ms) {
+  const v = Number(ms);
+  return v > 0 ? Math.ceil(v / 60_000) : 0;
+}
+
+export function isOverTime(ms, allowance) {
+  return spentMinutes(ms) > allowance;
 }
 
 const round2 = value => Math.round(value * 100) / 100;
@@ -31,8 +41,8 @@ export function summarize(session) {
       reviewed: Boolean(q?.reviewed),
       revealedBeforeNotes: q?.revealedBeforeNotes === true,
       allowance,
-      spentMin: Math.round(spentMs / 60_000),
-      overTime: spentMs > allowance * 60_000,
+      spentMin: spentMinutes(spentMs),
+      overTime: isOverTime(spentMs, allowance),
     };
   });
 
@@ -81,13 +91,28 @@ export function summarize(session) {
     ...empty.map(i => `Draft an answer for “${i.title}”.`),
   ].slice(0, 4);
   if (focus.length === 0) {
-    focus.push("Repeat this level with the other case group, or try the next level up.");
+    if (averageScore === null) {
+      focus.push("Score each prompt next time so the debrief can point to a weak spot.");
+    } else if (session?.level === levels.at(-1)) {
+      focus.push("Repeat this level with the other case group to confirm the result.");
+    } else {
+      focus.push("Repeat this level with the other case group, or try the next level up.");
+    }
   }
 
-  const { startedAt, finishedAt } = session ?? {};
-  const minutesPracticed = finishedAt && startedAt
-    ? Math.min(SESSION_MINUTES, Math.max(1, Math.round((finishedAt - startedAt) / 60_000)))
-    : null;
+  const { startedAt, finishedAt, deadlineAt } = session ?? {};
+  const activeMs = qs.reduce((sum, q) => {
+    const v = Number(q?.spentMs);
+    return v > 0 ? sum + v : sum;
+  }, 0);
+  let raw = null;
+  if (activeMs > 0) {
+    raw = Math.round(activeMs / 60_000);
+  } else if (Number.isFinite(startedAt) && Number.isFinite(finishedAt)) {
+    const end = Number.isFinite(deadlineAt) ? Math.min(finishedAt, deadlineAt) : finishedAt;
+    raw = Math.round((end - startedAt) / 60_000);
+  }
+  const minutesPracticed = raw === null ? null : Math.min(SESSION_MINUTES, Math.max(1, raw));
 
   return {
     total: items.length,
@@ -107,24 +132,43 @@ export function summarize(session) {
   };
 }
 
+/** Local calendar date as YYYY-MM-DD, or "" for a missing or invalid stamp. */
+export function localDate(stamp) {
+  if (typeof stamp !== "number" || !Number.isFinite(stamp)) return "";
+  const d = new Date(stamp);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Wrap text in a code fence longer than any backtick run inside it. */
+export function fence(text) {
+  const longest = Math.max(0, ...(String(text).match(/`+/g) ?? []).map(run => run.length));
+  const f = "`".repeat(Math.max(3, longest + 1));
+  return f + "\n" + text + "\n" + f;
+}
+
 export function toMarkdown(session, summary, trackName = session?.track) {
-  const stamp = typeof session?.finishedAt === "number" ? session.finishedAt
-    : typeof session?.startedAt === "number" ? session.startedAt : null;
-  const date = stamp === null || Number.isNaN(new Date(stamp).getTime())
-    ? "" : ` · ${new Date(stamp).toISOString().slice(0, 10)}`;
+  const stamp = Number.isFinite(session?.finishedAt) ? session.finishedAt
+    : Number.isFinite(session?.startedAt) ? session.startedAt : null;
+  const day = localDate(stamp);
+  const date = day ? ` · ${day}` : "";
   const attempt = (Number(session?.attempt) || 0) + 1;
   const scored = summary.criteria.filter(c => c.average !== null);
   const lines = [
     "# Interview practice debrief",
     "",
     `${trackName ?? ""} · ${session?.level ?? ""} · session ${attempt}${date}`,
+    "",
     `Reviewed ${summary.reviewed}/${summary.total} · notes on ${summary.withNotes}/${summary.total} · average self-score ${
       summary.averageScore === null ? "not scored" : summary.averageScore.toFixed(1) + "/2"}`,
     "",
     "## Work on next",
+    "",
     ...summary.focus.map(line => `- ${line}`),
     "",
     "## Scores by criterion",
+    "",
     ...(scored.length
       ? scored.map(c => `- ${c.label}: ${c.average.toFixed(1)}/2 (${c.scored})`)
       : ["- Not scored"]),
@@ -137,14 +181,15 @@ export function toMarkdown(session, summary, trackName = session?.track) {
     lines.push(
       "",
       `### ${item.number} ${item.title}`,
+      "",
       `${item.kind} · ${item.spentMin} of ${item.allowance} min · confidence: ${item.confidence || "not set"}`,
     );
     const notes = String(q?.notes ?? "").trim();
-    if (notes) lines.push("Notes:", notes);
+    if (notes) lines.push("", "**Notes**", "", fence(notes));
     const well = String(q?.selfReview?.strengths ?? "").trim();
-    if (well) lines.push(`Went well: ${well}`);
+    if (well) lines.push("", "**Went well**", "", fence(well));
     const improve = String(q?.selfReview?.improve ?? "").trim();
-    if (improve) lines.push(`Improve: ${improve}`);
+    if (improve) lines.push("", "**Improve**", "", fence(improve));
   });
   return lines.join("\n");
 }
