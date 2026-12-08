@@ -6,7 +6,7 @@ Search existing issues first. For a session bug, include the track, level, brows
 
 ## Contribute an interview question
 
-The question bank lives in `public/bank.mjs`. For discussion rounds, write an opening question, a follow-up that challenges the answer, and criteria an interviewer can observe. For practical cases, provide enough constraints for a candidate to attempt the exercise in 20 minutes. Use original wording and cite any public inspiration in the PR. Keep confidential interview material out of submissions.
+The question bank lives in `public/bank.mjs`. For discussion rounds, write an opening question, a follow-up that challenges the answer, and criteria an interviewer can observe. For practical cases, provide enough constraints for a candidate to attempt the exercise in 20 minutes. Use original wording and cite any public inspiration in the PR. Keep confidential interview material out of submissions. Prep sheets and scoring criteria live in `public/prep.mjs`, and the tests in `test/prep.test.mjs` check that every track and level is covered.
 
 ## Submit and verify a change
 
@@ -18,4 +18,4 @@ npm run check
 npm run dev
 ```
 
-For UI changes, try a session in a narrow viewport, navigate with the keyboard, write a sample note, and resume it after a reload. In the PR, describe the change and what you verified. Maintainers promote reviewed changes through staging. Deployment details are in the [README](README.md#changes-and-releases).
+For UI changes, try a session in a narrow viewport, navigate with the keyboard, write a sample note, resume it after a reload, check the light and dark color schemes, score a prompt, and copy the debrief. In the PR, describe the change and what you verified. Maintainers promote reviewed changes through staging. Deployment details are in the [README](README.md#changes-and-releases).
