@@ -1,8 +1,18 @@
 # Amazing Interview Prep
 
-A two-hour mock interview studio for engineering management, coding, SQL, system design, low-level design, and AI coding. Choose Junior, Mid-level, or Senior. Each prompt includes space for an answer and an interviewer rubric. The timer and notes live in the current browser profile. Clearing site data removes them.
+A two-hour mock interview studio for engineering management, coding, SQL, system design, low-level design, and AI coding. Choose Junior, Mid-level, or Senior. Each prompt includes space for an answer, an interviewer rubric and a 0 to 2 scorecard. The timer and notes live in the current browser profile. Clearing site data removes them.
 
 The five technical formats follow the [Tech OA & Interview Questions collection](https://github.com/perixtar/Tech-OA-Interview-Questions). Scenarios and rubrics are written for this studio. New sessions start with four spoken questions and four follow-ups (40 minutes), then four practical cases (80 minutes). The five technical tracks draw their topics from the linked upstream collection. Engineering management questions are original. Engineering Management adds people, delivery, and organizational decisions.
+
+## How a session prepares you
+
+Practice runs as a loop of brief, attempt, score and debrief. Before you start, a prep sheet for your track and level shows what interviewers listen for, the shape of a good answer, common misses and the bar for the level, plus your recent results at that level. During the session:
+
+- Model answers open only after you have tried the prompt.
+- Each prompt has a 0 to 2 scorecard (Missed, Partly, Clearly) against criteria for the track, and the time used is shown against its allowance.
+- The finish view gives a debrief with a work-on-next list and a copy-as-Markdown export.
+- History is a capped summary list stored in this browser under the key `interview:history`.
+- Clearing site data removes it, along with your notes.
 
 ## Run locally
 
