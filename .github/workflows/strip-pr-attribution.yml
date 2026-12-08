@@ -56,10 +56,13 @@ jobs:
               re.compile(rf"generated (with|by) \[?{tool} code", re.I),
               re.compile(rf"<!--\s*{tool}-[\w-]*attribution", re.I),
               re.compile(rf"{tool}\.ai/code", re.I),
-              # Co-Authored-By trailers for the tool: its name with a noreply address, or the vendor's
-              # noreply address. A co-author line for a real person matches neither and is kept.
+              # Co-Authored-By trailers for the tool, in three forms: the vendor's noreply address
+              # under any display name; the tool's name with any noreply address; and the GitHub
+              # bot form "<tool>[bot] <id+<tool>[bot]@users.noreply.github.com>". A co-author line
+              # for a real person matches none of them and is kept.
               re.compile(rf"{trailer}.*<[^>]*noreply@[\w.-]*{vendor}\.com>", re.I),
               re.compile(rf"{trailer}[ \t]*{tool}\b[^<\n]*<[^>]*noreply@", re.I),
+              re.compile(rf"{trailer}[ \t]*{tool}\[bot\][^<\n]*<[^>]*@users\.noreply\.github\.com>", re.I),
           ]
           src = open(sys.argv[1], encoding="utf-8").read() or ""
           lines = src.split("\n")
