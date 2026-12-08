@@ -1780,6 +1780,13 @@ dialog[open] {
     outline-offset: -2px;
   }
 
+  /* Focus gets its own inset double ring so it differs from the selection one. */
+  .question-link:focus-visible,
+  .question-link[aria-current="true"]:focus-visible {
+    outline: 3px double CanvasText;
+    outline-offset: -5px;
+  }
+
   .score-option input {
     position: static;
     opacity: 1;
