@@ -46,6 +46,7 @@ function setSaveState(text) {
 function persist() {
   const key = recordKey(session.track, session.level);
   try {
+    if (!navigator.locks) throw new Error("Persistent editing unavailable");
     writeRecord(localStorage, key, session);
     memoryRecords.delete(key);
     setSaveState("Saved on this device");
