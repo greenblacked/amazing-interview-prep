@@ -4,11 +4,17 @@ import {
   remainingMs,
   SESSION_MINUTES,
   QUESTION_MINUTES,
+  withScore,
+  withReflection,
+  revealOutcome,
+  finishedAtFor,
+  isExpiredInProgress,
+  liveSpentMs,
 } from "./session.mjs";
 
 import { readRecord, writeRecord, readHistory, appendHistory } from "./storage.mjs";
-import { briefFor, criteriaFor, SCORE_LABELS, trackTag, paceFor, PACE_LABELS, formatDuration } from "./prep.mjs";
-import { summarize, toMarkdown, historyEntry, readiness, addTime, wordCount } from "./debrief.mjs";
+import { briefFor, criteriaFor, SCORE_LABELS, trackTag, paceFor, PACE_LABELS, formatDuration, shapeFor } from "./prep.mjs";
+import { summarize, toMarkdown, historyEntry, readiness, addTime, wordCount, spentMinutes, isOverTime } from "./debrief.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const welcomeView = $("#welcome-view");
@@ -61,7 +67,11 @@ async function editSession(resume = false) {
   const enter = async () => {
     const record = loadRecord(key);
     if (resume) {
-      if (record.session?.status !== "in-progress") return renderResumeCallout();
+      if (record.session?.status !== "in-progress") {
+        renderResumeCallout();
+        $("#start-button").focus();
+        return;
+      }
       openSession(record.session);
     } else await startNewSession(record);
   };
@@ -205,7 +215,7 @@ function renderResumeCallout() {
   const list = [];
   for (const t of tracks) for (const lvl of levels) {
     const saved = loadRecord(recordKey(t.slug, lvl)).session;
-    if (saved?.status === "in-progress" && remainingMs(saved) > 0) list.push({ t, lvl, s: saved });
+    if (saved?.status === "in-progress") list.push({ t, lvl, s: saved });
   }
   if (list.length === 0) {
     callout.hidden = true;
@@ -222,16 +232,21 @@ function renderResumeCallout() {
     const li = document.createElement("li");
     li.className = "unfinished-item";
     const label = document.createElement("span");
-    label.textContent = `${t.name} · ${lvl} · ${formatDuration(remainingMs(saved))} left`;
+    const expired = isExpiredInProgress(saved);
+    label.textContent = expired
+      ? `${t.name} · ${lvl} · time is up`
+      : `${t.name} · ${lvl} · ${formatDuration(remainingMs(saved))} left`;
     const resume = document.createElement("button");
     resume.type = "button";
     resume.className = "button button-quiet";
-    resume.textContent = "Resume";
-    resume.setAttribute("aria-label", `Resume ${t.name} ${lvl} session`);
+    resume.textContent = expired ? "View debrief" : "Resume";
+    resume.setAttribute("aria-label", expired ? `View debrief for ${t.name} ${lvl} session` : `Resume ${t.name} ${lvl} session`);
+    resume.dataset.key = recordKey(t.slug, lvl);
     resume.addEventListener("click", () => {
       activeTrack = t.slug;
       activeLevel = lvl;
       renderSelectors();
+      $(`#resume-callout [data-key="${recordKey(t.slug, lvl)}"]`)?.focus();
       editSession(true);
     });
     li.append(label, resume);
@@ -270,6 +285,8 @@ function closeDialog(dialog) {
   else dialog.removeAttribute("open");
 }
 
+let settleConfirm = null;
+
 function confirmAction({ title, text, accept = "Confirm", cancel = "Keep going" }) {
   const dialog = $("#confirm-dialog");
   if (typeof dialog.showModal !== "function") {
@@ -284,6 +301,7 @@ function confirmAction({ title, text, accept = "Confirm", cancel = "Keep going" 
     const onCancel = () => done(false);
     const onBackdrop = event => { if (event.target === dialog) done(false); };
     function done(value) {
+      settleConfirm = null;
       $("#confirm-accept").removeEventListener("click", onAccept);
       $("#confirm-cancel").removeEventListener("click", onCancel);
       dialog.removeEventListener("cancel", onCancel);
@@ -291,6 +309,7 @@ function confirmAction({ title, text, accept = "Confirm", cancel = "Keep going" 
       if (dialog.open) dialog.close();
       resolve(value);
     }
+    settleConfirm = done;
     $("#confirm-accept").addEventListener("click", onAccept);
     $("#confirm-cancel").addEventListener("click", onCancel);
     dialog.addEventListener("cancel", onCancel);
@@ -302,7 +321,11 @@ function confirmAction({ title, text, accept = "Confirm", cancel = "Keep going" 
 
 async function startNewSession(record) {
   const unfinished = record.session;
-  if (unfinished?.status === "in-progress" && remainingMs(unfinished) > 0) {
+  if (isExpiredInProgress(unfinished)) {
+    openSession(unfinished);
+    return;
+  }
+  if (unfinished?.status === "in-progress" && !isExpiredInProgress(unfinished)) {
     const confirmed = await confirmAction({
       title: "Replace your unfinished session?",
       text: "Its notes, scores and self-review will be lost.",
@@ -395,8 +418,9 @@ function renderQuestion() {
   }
   const shape = $("#shape-reminder");
   try {
-    fillList("#shape-steps", briefFor(session.track, session.level).structure);
-    shape.hidden = false;
+    const steps = shapeFor(session.track, question.kind ?? "Practical");
+    fillList("#shape-steps", steps);
+    shape.hidden = steps.length === 0;
     shape.open = false;
   } catch {
     shape.hidden = true;
@@ -404,6 +428,8 @@ function renderQuestion() {
   $("#question-category").textContent = (question.kind ?? "Practical").toUpperCase();
   $("#rubric-text").textContent = question.rubric;
   $("#notes-input").value = question.notes ?? "";
+  const printedNotes = $("#notes-print");
+  if (printedNotes) printedNotes.textContent = question.notes ?? "";
   $("#confidence-select").value = question.selfReview?.confidence ?? "";
   $("#strengths-input").value = question.selfReview?.strengths ?? "";
   $("#improve-input").value = question.selfReview?.improve ?? "";
@@ -480,11 +506,12 @@ function updateQuestionHint() {
   const q = activeQuestion();
   if (!q) return;
   const allowance = q.minutes ?? QUESTION_MINUTES;
-  const used = Math.floor(((Number(q.spentMs) || 0) + (enteredAt === null ? 0 : Date.now() - enteredAt)) / 60_000);
+  const ms = liveSpentMs(q.spentMs, enteredAt, Date.now());
+  const used = spentMinutes(ms);
   const hint = $("#question-time-hint");
   const text = `${allowance} min allowance · ${used} min used`;
   if (hint.textContent !== text) hint.textContent = text;
-  hint.classList.toggle("over", used > allowance);
+  hint.classList.toggle("over", isOverTime(ms, allowance));
 }
 
 function recordTime() {
@@ -505,6 +532,17 @@ function renderScores(question) {
     legend.className = "score-label";
     legend.textContent = c.label;
     row.append(legend);
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "score-clear";
+    clear.textContent = "Clear";
+    clear.setAttribute("aria-label", `Clear score for ${c.label}`);
+    clear.hidden = ![0, 1, 2].includes(scores[c.id]);
+    clear.addEventListener("click", () => {
+      setScore(c.id, null);
+      renderScores(activeQuestion());
+      grid.querySelector(`input[name="score-${c.id}"]`)?.focus();
+    });
     for (const v of [0, 1, 2]) {
       const label = document.createElement("label");
       label.className = "score-option";
@@ -513,25 +551,23 @@ function renderScores(question) {
       input.name = `score-${c.id}`;
       input.value = String(v);
       input.checked = scores[c.id] === v;
-      input.addEventListener("change", () => setScore(c.id, v));
+      input.addEventListener("change", () => {
+        setScore(c.id, v);
+        clear.hidden = false;
+      });
       const text = document.createElement("span");
       text.textContent = SCORE_LABELS[v];
       label.append(input, text);
       row.append(label);
     }
+    row.append(clear);
     grid.append(row);
   }
 }
 
 function setScore(id, v) {
   const q = activeQuestion();
-  q.selfReview = {
-    confidence: "",
-    strengths: "",
-    improve: "",
-    ...q.selfReview,
-    scores: { ...(q.selfReview?.scores ?? {}), [id]: v },
-  };
+  q.selfReview = withScore(q.selfReview, id, v);
   persist();
 }
 
@@ -539,12 +575,13 @@ function saveQuestion() {
   if (!session) return;
   const question = activeQuestion();
   question.notes = $("#notes-input").value;
-  question.selfReview = {
-    ...question.selfReview,
+  const printed = $("#notes-print");
+  if (printed) printed.textContent = question.notes;
+  question.selfReview = withReflection(question.selfReview, {
     confidence: $("#confidence-select").value,
     strengths: $("#strengths-input").value,
     improve: $("#improve-input").value,
-  };
+  });
   question.reviewed = $("#reviewed-check").checked;
   persist();
   renderNoteCount(question.notes);
@@ -598,6 +635,7 @@ function updateTimer() {
 
 function completeSession(expired = false) {
   if (!session || session.status === "complete") return;
+  settleConfirm?.(false);
   if (!sessionView.hidden) {
     recordTime();
     saveQuestion();
@@ -605,7 +643,7 @@ function completeSession(expired = false) {
   clearInterval(timerHandle);
   timerHandle = null;
   session.status = "complete";
-  session.finishedAt = Date.now();
+  session.finishedAt = finishedAtFor(session, expired, Date.now());
   session.expired = expired;
   persist();
   const summary = summarize(session);
@@ -760,8 +798,7 @@ $("#reveal-answer").addEventListener("click", () => {
     gate.dataset.confirm = "yes";
     return;
   }
-  q.revealedAt = Date.now();
-  q.revealedBeforeNotes = !hasNotes;
+  Object.assign(q, revealOutcome(q.notes, Date.now()));
   persist();
   const guide = currentGuide();
   gate.hidden = true;
