@@ -2,11 +2,22 @@
 export const HISTORY_KEY = "interview:history";
 export const HISTORY_LIMIT = 30;
 
+function validSession(session) {
+  if (!session || typeof session !== "object" || !Array.isArray(session.questions)) return false;
+  if (session.questions.length === 0) return false;
+  if (!session.questions.every(q => q && typeof q === "object")) return false;
+  return Number.isFinite(session.deadlineAt);
+}
+
 function normalize(record) {
   const session = record?.session;
+  const valid = validSession(session);
+  if (valid && !(Number.isInteger(session.currentIndex)
+    && session.currentIndex >= 0 && session.currentIndex < session.questions.length)) {
+    session.currentIndex = 0;
+  }
   return {
-    session: session && typeof session === "object" && Array.isArray(session.questions)
-      ? session : undefined,
+    session: valid ? session : undefined,
     nextAttempt: Number.isInteger(record?.nextAttempt) && record.nextAttempt >= 0
       ? record.nextAttempt : 0,
   };

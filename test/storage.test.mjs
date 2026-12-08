@@ -8,12 +8,12 @@ test("independent editors preserve both tracks and upgrade legacy notes on save"
   const records = new Map();
   const storage = { getItem: key => records.get(key) ?? null,
     setItem: (key, value) => records.set(key, value) };
-  const original = { attempt: 3, questions: [{ notes: "original" }] };
+  const original = { attempt: 3, deadlineAt: 1000, questions: [{ notes: "original" }] };
   storage.setItem("amazing-interview-prep:v1", JSON.stringify({
     attempts: { coding: 4 }, sessions: { coding: original },
   }));
   const first = readRecord(storage, "coding");
-  writeRecord(storage, "sql", { attempt: 0, questions: [{ notes: "SQL notes" }] });
+  writeRecord(storage, "sql", { attempt: 0, deadlineAt: 1000, questions: [{ notes: "SQL notes" }] });
   first.session.questions[0].notes = "revised";
   writeRecord(storage, "coding", first.session);
   assert.equal(readRecord(storage, "sql").session.questions[0].notes, "SQL notes");
@@ -66,4 +66,32 @@ test("records keep their key and normalize unusable shapes", () => {
   assert.equal(readRecord(storage, "c").nextAttempt, 0);
   storage.setItem("interview:session:d", "null");
   assert.deepEqual(readRecord(storage, "d"), { session: undefined, nextAttempt: 0 });
+});
+
+test("readRecord rejects malformed sessions and repairs an out-of-range index", () => {
+  const storage = memoryStorage();
+  const bad = {
+    empty: { attempt: 0, deadlineAt: 1000, questions: [] },
+    nonObject: { attempt: 0, deadlineAt: 1000, questions: [null] },
+    primitive: { attempt: 0, deadlineAt: 1000, questions: [3] },
+    noDeadline: { attempt: 0, questions: [{}] },
+    badDeadline: { attempt: 0, deadlineAt: "soon", questions: [{}] },
+    nullDeadline: { attempt: 0, deadlineAt: null, questions: [{}] },
+  };
+  for (const [name, session] of Object.entries(bad)) {
+    storage.setItem("interview:session:" + name, JSON.stringify({ session, nextAttempt: 2 }));
+    const record = readRecord(storage, name);
+    assert.equal(record.session, undefined, name);
+    assert.equal(record.nextAttempt, 2, name);
+  }
+  for (const currentIndex of [-1, 5, 1.5, "1", null, undefined]) {
+    storage.setItem("interview:session:idx", JSON.stringify({
+      session: { attempt: 0, deadlineAt: 1000, currentIndex, questions: [{}, {}] }, nextAttempt: 1,
+    }));
+    assert.equal(readRecord(storage, "idx").session.currentIndex, 0, String(currentIndex));
+  }
+  storage.setItem("interview:session:ok", JSON.stringify({
+    session: { attempt: 0, deadlineAt: 1000, currentIndex: 1, questions: [{}, {}] }, nextAttempt: 1,
+  }));
+  assert.equal(readRecord(storage, "ok").session.currentIndex, 1);
 });
