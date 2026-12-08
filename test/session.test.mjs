@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import {
   createSession,
   remainingMs,
+  withScore,
+  withReflection,
+  revealOutcome,
+  finishedAtFor,
+  isExpiredInProgress,
+  liveSpentMs,
   SESSION_MINUTES,
   QUESTION_MINUTES,
 } from "../public/session.mjs";
@@ -132,4 +138,57 @@ test("each track uses twelve distinct discussion pairs across three interviews",
       assert.equal(new Set(spoken.map(q => q.prompt)).size, 24);
     }
   }
+});
+
+test("withScore merges one criterion without touching the rest or the input", () => {
+  const input = { confidence: "ok", strengths: "s", improve: "i", scores: { a: 1, b: 2 } };
+  const before = structuredClone(input);
+  const next = withScore(input, "c", 0);
+  assert.deepEqual(next, { confidence: "ok", strengths: "s", improve: "i", scores: { a: 1, b: 2, c: 0 } });
+  assert.deepEqual(input, before);
+  const cleared = withScore(input, "a", null);
+  assert.deepEqual(cleared.scores, { b: 2 });
+  assert.deepEqual(withScore(input, "b", undefined).scores, { a: 1 });
+  assert.deepEqual(input, before);
+  assert.deepEqual(withScore(undefined, "a", 2),
+    { confidence: "", strengths: "", improve: "", scores: { a: 2 } });
+});
+
+test("withReflection keeps the existing scores", () => {
+  const input = { confidence: "", strengths: "", improve: "", scores: { a: 1 } };
+  const next = withReflection(input, { confidence: "strong", strengths: "x", improve: "y" });
+  assert.deepEqual(next, { confidence: "strong", strengths: "x", improve: "y", scores: { a: 1 } });
+  assert.deepEqual(input.scores, { a: 1 });
+  assert.equal(input.confidence, "");
+});
+
+test("revealOutcome records whether notes were written first", () => {
+  assert.deepEqual(revealOutcome("", 9), { revealedAt: 9, revealedBeforeNotes: true });
+  assert.equal(revealOutcome("  ", 9).revealedBeforeNotes, true);
+  assert.equal(revealOutcome(undefined, 9).revealedBeforeNotes, true);
+  const written = revealOutcome("x", 9);
+  assert.equal(written.revealedBeforeNotes, false);
+  assert.equal(written.revealedAt, 9);
+});
+
+test("finishedAtFor never records a time past the deadline", () => {
+  const session = { deadlineAt: 1000 };
+  assert.equal(finishedAtFor(session, true, 5000), 1000);
+  assert.equal(finishedAtFor(session, true, 400), 400);
+  assert.equal(finishedAtFor(session, false, 5000), 5000);
+  assert.equal(finishedAtFor({}, true, 5000), 5000);
+});
+
+test("isExpiredInProgress only flags in-progress sessions past the deadline", () => {
+  assert.equal(isExpiredInProgress({ status: "in-progress", deadlineAt: 1000 }, 1000), true);
+  assert.equal(isExpiredInProgress({ status: "in-progress", deadlineAt: 1000 }, 5000), true);
+  assert.equal(isExpiredInProgress({ status: "in-progress", deadlineAt: 1000 }, 500), false);
+  assert.equal(isExpiredInProgress({ status: "complete", deadlineAt: 1000 }, 5000), false);
+  assert.equal(isExpiredInProgress({ status: "in-progress" }, 5000), false);
+});
+
+test("liveSpentMs adds the open stretch to saved time", () => {
+  assert.equal(liveSpentMs(1000, null, 5000), 1000);
+  assert.equal(liveSpentMs(1000, 2000, 5000), 4000);
+  assert.equal(liveSpentMs(undefined, 6000, 5000), 0);
 });

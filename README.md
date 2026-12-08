@@ -1,8 +1,18 @@
 # Amazing Interview Prep
 
-A two-hour mock interview studio for engineering management, coding, SQL, system design, low-level design, and AI coding. Choose Junior, Mid-level, or Senior. Each prompt includes space for an answer and an interviewer rubric. The timer and notes live in the current browser profile. Clearing site data removes them.
+A two-hour mock interview studio for engineering management, coding, SQL, system design, low-level design, and AI coding. Choose Junior, Mid-level, or Senior. Each prompt includes space for an answer, an interviewer rubric and a 0 to 2 scorecard. The timer and notes live in the current browser profile. Clearing site data removes them.
 
 The five technical formats follow the [Tech OA & Interview Questions collection](https://github.com/perixtar/Tech-OA-Interview-Questions). Scenarios and rubrics are written for this studio. New sessions start with four spoken questions and four follow-ups (40 minutes), then four practical cases (80 minutes). The five technical tracks draw their topics from the linked upstream collection. Engineering management questions are original. Engineering Management adds people, delivery, and organizational decisions.
+
+## How a session prepares you
+
+Practice runs as a loop of brief, attempt, score and debrief. Before you start, a prep sheet for your track and level shows what interviewers listen for, the shape of a good answer, common misses and the bar for the level, plus your recent results at that level. During the session:
+
+- Where a model answer exists, the studio asks you to try the prompt first. Revealing it without notes is allowed but flagged in the debrief.
+- Each prompt has a 0 to 2 scorecard (Missed, Partly, Clearly) against criteria for the track (a score can be cleared), and the time used is shown against its allowance.
+- The finish view gives a debrief with a work-on-next list and a copy-as-Markdown export.
+- History keeps a summary of the latest 30 finished sessions for each track and level, stored in this browser under the key `interview:history`.
+- Clearing site data removes it, along with your notes.
 
 ## Run locally
 
@@ -31,6 +41,8 @@ After credentials are added, the scheduled Deploy workflow on main attempts firs
 ## Changes and releases
 
 Open feature PRs against dev. Promote dev to stage, then stage to main. PR validation runs session tests and a Wrangler dry run. After bootstrap, promotion PRs also verify that the source preview serves the exact PR head SHA and homepage. A newer PR revision cancels its older validation run. Use Actions → CI → Run workflow to recheck a branch manually. Tagged releases smoke-test the production workers.dev hostname. Deployment jobs rerun validation on the exact revision before using credentials. GitHub branch protection is an external repository setting. Set the CI validate check as required if branch rules are available for the repository.
+
+The Strip PR attribution workflow removes tool attribution lines from pull request bodies; run it by hand with a PR number to clean one that is already open or merged.
 
 After merging to main, tag the tested commit with the next semantic version. The tagged deploy verifies the live Worker before publishing the GitHub release.
 
