@@ -53,8 +53,8 @@
     --accent-ink: #111713;
     --accent-soft: #1f3328;
     --signal: #cfe05f;
-    --rule: #26332c;
-    --margin: #5a2f28;
+    --rule: #34443a;
+    --margin: #8a4436;
     --urgent: #f2917a;
     --urgent-soft: #3a1f19;
     --amber: #e5b552;
@@ -250,6 +250,20 @@ main {
   margin: -10px 0 0 -1px;
   background: var(--signal);
   transform: rotate(55deg);
+}
+
+@media (prefers-color-scheme: dark) {
+  .mark {
+    background: var(--surface-2);
+  }
+
+  .mark i {
+    background: var(--ink);
+  }
+
+  .mark i:nth-child(5) {
+    background: var(--signal);
+  }
 }
 
 .local-status {
@@ -790,7 +804,9 @@ dialog[open] {
 }
 
 .level-option:focus-visible {
+  outline: 3px solid var(--focus);
   outline-offset: -3px;
+  box-shadow: inset 0 0 0 5px var(--surface);
 }
 
 .level-option:first-child {
@@ -971,22 +987,6 @@ dialog[open] {
 
 #timer.urgent {
   color: var(--urgent);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .timer-wrap[data-pace="final"] .pace-lamp {
-    animation: lamp-pulse 1.6s ease-in-out infinite;
-  }
-}
-
-@keyframes lamp-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
 }
 
 /* The tape: session time remaining */
@@ -1601,6 +1601,10 @@ dialog[open] {
     scroll-snap-type: x proximity;
     gap: 2px;
     padding-bottom: var(--s1);
+  }
+
+  .question-link:focus-visible {
+    outline-offset: -3px;
   }
 
   .question-link {
