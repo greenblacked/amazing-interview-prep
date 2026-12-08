@@ -1,0 +1,80 @@
+name: Strip PR attribution
+
+# Some PR clients append a tooling footer or header to every pull request body they write, and no
+# client setting turns it off. This job removes those lines on GitHub's side, after each create or
+# edit. It never checks out or runs the pull request's code: it reads and writes only the PR body.
+# Edits made with GITHUB_TOKEN start no new workflow runs, so its own edit does not trigger it again.
+# For a pull request that is already open or merged, run it by hand (Actions -> Strip PR attribution
+# -> Run workflow) with the pull request number.
+on:
+  pull_request:
+    types: [opened, edited, reopened]
+    branches: [dev, stage, main]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to clean (digits only)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: strip-pr-attribution-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  strip:
+    name: Strip attribution from the PR body
+    # A fork's token is read-only; Dependabot bodies carry no such footer. Both apply to
+    # pull_request events only; a manual run is started by someone with write access.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Remove attribution lines from the PR body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::pr_number must be digits only"; exit 1; }
+          body="$RUNNER_TEMP/body.md"
+          gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '.body // ""' >"$body"
+          python3 - "$body" "$RUNNER_TEMP/patch.json" <<'PY'
+          import json, re, sys
+          # Patterns are assembled from parts so that this file does not match itself in a text search.
+          tool = "".join(("cla", "ude"))
+          bad = [
+              re.compile(rf"generated (with|by) \[?{tool} code", re.I),
+              re.compile(rf"<!--\s*{tool}-[\w-]*attribution", re.I),
+              re.compile(rf"{tool}\.ai/code", re.I),
+          ]
+          src = open(sys.argv[1], encoding="utf-8").read() or ""
+          lines = src.split("\n")
+          kept = [line for line in lines if not any(r.search(line) for r in bad)]
+          if len(kept) == len(lines):
+              print("No attribution lines; nothing to change.")
+              sys.exit(0)
+          out = "\n".join(kept)
+          # Drop the separators the removed lines leave behind at the start and the end,
+          # including a bare trailing "---" line.
+          out = out.strip()
+          prev = None
+          while prev != out:
+              prev = out
+              out = re.sub(r"\A-{3,}[ \t]*(\n|\Z)", "", out).strip()
+              out = re.sub(r"(\A|\n)[ \t]*-{3,}[ \t]*\Z", "", out).strip()
+          out = out + "\n" if out else ""
+          json.dump({"body": out}, open(sys.argv[2], "w", encoding="utf-8"))
+          print(f"Removed {len(lines) - len(kept)} attribution line(s).")
+          PY
+          if [[ -f "$RUNNER_TEMP/patch.json" ]]; then
+            gh api -X PATCH "repos/$GH_REPO/pulls/$PR_NUMBER" --input "$RUNNER_TEMP/patch.json" --silent
+            echo "PR #$PR_NUMBER body updated."
+          fi
