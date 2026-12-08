@@ -1664,6 +1664,11 @@ dialog[open] {
     padding: var(--s5);
   }
 
+  html {
+    /* Keep focused controls and scrollIntoView targets above the sticky bar. */
+    scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+  }
+
   .question-controls {
     position: sticky;
     bottom: 0;
