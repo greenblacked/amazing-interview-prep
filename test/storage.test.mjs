@@ -95,3 +95,43 @@ test("readRecord rejects malformed sessions and repairs an out-of-range index", 
   }));
   assert.equal(readRecord(storage, "ok").session.currentIndex, 1);
 });
+
+test("legacy key tolerates an invalid session and odd attempt counts", () => {
+  const storage = memoryStorage();
+  const legacy = value => storage.setItem("amazing-interview-prep:v1", JSON.stringify(value));
+  legacy({ attempts: { coding: 4 }, sessions: { coding: { attempt: 3, questions: [{}] } } });
+  const invalid = readRecord(storage, "coding");
+  assert.equal(invalid.session, undefined);
+  assert.equal(invalid.nextAttempt, 4);
+
+  legacy({ sessions: { coding: { attempt: 0, deadlineAt: 1000, currentIndex: 7, questions: [{}, {}] } } });
+  assert.equal(readRecord(storage, "coding").session.currentIndex, 0);
+
+  legacy({ attempts: { coding: -1 } });
+  assert.equal(readRecord(storage, "coding").nextAttempt, 0);
+  legacy({ attempts: { coding: "4" } });
+  assert.equal(readRecord(storage, "coding").nextAttempt, 0);
+  legacy({ sessions: {} });
+  assert.equal(readRecord(storage, "coding").nextAttempt, 0);
+});
+
+test("history is capped per track and level, not overall", () => {
+  const storage = memoryStorage();
+  for (let i = 1; i <= 5; i += 1) {
+    appendHistory(storage, { id: "c" + i, track: "coding", level: "Senior", finishedAt: i });
+  }
+  let list;
+  for (let i = 1; i <= 35; i += 1) {
+    list = appendHistory(storage, { id: "e" + i, track: "sql", level: "Junior", finishedAt: 100 + i });
+  }
+  assert.equal(list.filter(e => e.track === "coding").length, 5);
+  const sql = list.filter(e => e.track === "sql");
+  assert.equal(sql.length, HISTORY_LIMIT);
+  assert.equal(sql[0].id, "e6");
+  assert.equal(sql.at(-1).id, "e35");
+  assert.deepEqual(list.map(e => e.id), [
+    ...["c1", "c2", "c3", "c4", "c5"],
+    ...Array.from({ length: 30 }, (_, i) => "e" + (i + 6)),
+  ]);
+  assert.deepEqual(readHistory(storage), list);
+});
