@@ -1757,14 +1757,27 @@ dialog[open] {
 }
 
 @media (forced-colors: active) {
-  .track-option[aria-checked="true"],
-  .level-option[aria-checked="true"] {
+  .track-option[aria-checked="true"] {
     outline: 3px solid Highlight;
     outline-offset: 2px;
   }
 
+  /* .level-picker clips overflow, so these indicators stay inside the button. */
+  .level-option[aria-checked="true"] {
+    outline: 3px solid Highlight;
+    outline-offset: -4px;
+  }
+
+  .level-option:focus-visible,
+  .level-option[aria-checked="true"]:focus-visible {
+    outline: 3px double CanvasText;
+    outline-offset: -6px;
+  }
+
+  /* .question-nav scrolls and clips, so keep the outline inside the link. */
   .question-link[aria-current="true"] {
     outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 
   .score-option input {
