@@ -597,7 +597,7 @@ function updateTimer() {
 }
 
 function completeSession(expired = false) {
-  if (!session) return;
+  if (!session || session.status === "complete") return;
   if (!sessionView.hidden) {
     recordTime();
     saveQuestion();
