@@ -92,3 +92,36 @@ export function createSession({
 export function remainingMs(session, now = Date.now()) {
   return Math.max(0, session.deadlineAt - now);
 }
+
+/** Pure: returns a new selfReview with one criterion score set, or cleared for null/undefined. */
+export function withScore(selfReview, id, value) {
+  const current = selfReview?.scores;
+  const scores = current && typeof current === "object" && !Array.isArray(current) ? { ...current } : {};
+  if (value === 0 || value === 1 || value === 2) scores[id] = value;
+  else delete scores[id];
+  return { confidence: "", strengths: "", improve: "", ...selfReview, scores };
+}
+
+/** Pure: replaces the reflection fields and keeps the scores. */
+export function withReflection(selfReview, { confidence, strengths, improve }) {
+  return { ...selfReview, confidence, strengths, improve };
+}
+
+export function revealOutcome(notes, now) {
+  return { revealedAt: now, revealedBeforeNotes: !String(notes ?? "").trim() };
+}
+
+export function finishedAtFor(session, expired, now = Date.now()) {
+  return expired && Number.isFinite(session?.deadlineAt) ? Math.min(now, session.deadlineAt) : now;
+}
+
+export function isExpiredInProgress(session, now = Date.now()) {
+  return session?.status === "in-progress"
+    && Number.isFinite(session?.deadlineAt)
+    && remainingMs(session, now) <= 0;
+}
+
+export function liveSpentMs(spentMs, enteredAt, now) {
+  return (Number(spentMs) > 0 ? Number(spentMs) : 0)
+    + (enteredAt === null || enteredAt === undefined ? 0 : Math.max(0, now - enteredAt));
+}

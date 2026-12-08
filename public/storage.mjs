@@ -1,5 +1,6 @@
 // Each track and level owns one record. Legacy sessions migrate on their next save.
 export const HISTORY_KEY = "interview:history";
+// Most recent entries kept per track and level.
 export const HISTORY_LIMIT = 30;
 
 function validSession(session) {
@@ -52,7 +53,15 @@ export function appendHistory(storage, entry) {
   const list = readHistory(storage)
     .filter(e => typeof entry.id !== "string" || e.id !== entry.id);
   list.push(entry);
-  const capped = list.slice(-HISTORY_LIMIT);
+  const counts = new Map();
+  const kept = [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const key = `${list[i].track}:${list[i].level}`;
+    const n = (counts.get(key) ?? 0) + 1;
+    counts.set(key, n);
+    if (n <= HISTORY_LIMIT) kept.push(list[i]);
+  }
+  const capped = kept.reverse();
   storage.setItem(HISTORY_KEY, JSON.stringify(capped));
   return capped;
 }

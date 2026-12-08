@@ -437,6 +437,21 @@ main {
   transform: rotate(90deg);
 }
 
+.score-clear {
+  grid-column: 1 / -1;
+  justify-self: end;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 var(--s2);
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 details[open] > summary .expand-icon::after {
   transform: rotate(0deg);
 }
@@ -719,7 +734,7 @@ dialog[open] {
 
 .track-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
   gap: var(--s3);
   margin-top: var(--s2);
 }
@@ -875,7 +890,7 @@ dialog[open] {
 
 .brief-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
   gap: var(--s5);
   margin-top: var(--s5);
 }
@@ -1296,6 +1311,10 @@ dialog[open] {
   line-height: 1.75rem;
 }
 
+.notes-print {
+  display: none;
+}
+
 #notes-input::placeholder {
   color: var(--muted);
   opacity: 1;
@@ -1353,7 +1372,7 @@ dialog[open] {
 
 .finish-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
   gap: var(--s3);
   margin-top: var(--s5);
 }
@@ -1794,6 +1813,13 @@ dialog[open] {
     height: auto;
   }
 
+  .expand-icon::before,
+  .expand-icon::after {
+    height: 0;
+    background: none;
+    border-top: 2px solid CanvasText;
+  }
+
   .pace-lamp {
     forced-color-adjust: none;
   }
@@ -1829,7 +1855,19 @@ dialog[open] {
   }
 
   #notes-input {
-    background: none;
+    display: none !important;
+  }
+
+  .notes-print {
+    display: block;
+    padding: var(--s4);
+    border-top: 1px solid CanvasText;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     color: CanvasText;
+  }
+
+  .notes-card {
+    overflow: visible;
   }
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { tracks, levels } from "../public/bank.mjs";
 import {
   briefs, briefFor, trackTag, criteriaFor, criteria, SCORE_LABELS, PACE_LABELS,
-  paceFor, formatDuration,
+  paceFor, formatDuration, shapeFor,
 } from "../public/prep.mjs";
 
 const slugs = tracks.map(t => t.slug);
@@ -68,4 +68,35 @@ test("formatDuration", () => {
   assert.equal(formatDuration(4320000), "1 h 12 min");
   assert.equal(formatDuration(7200000), "2 h");
   assert.equal(formatDuration(-5), "0 min");
+});
+
+test("every track has a discussion shape within the size limits", () => {
+  for (const t of slugs) {
+    const shape = briefs[t].discussionShape;
+    assert.ok(shape.length >= 4 && shape.length <= 6 && filled(shape), t);
+  }
+});
+
+test("shapeFor picks the outline by prompt kind", () => {
+  for (const t of slugs) {
+    assert.equal(shapeFor(t, "Discussion"), briefs[t].discussionShape);
+    assert.equal(shapeFor(t, "Follow-up"), briefs[t].discussionShape);
+  }
+  assert.equal(shapeFor("coding", "Practical"), briefs.coding.structure);
+  const plan = shapeFor("engineering-management", "Practical");
+  assert.deepEqual(plan, briefs["engineering-management"].practicalShape);
+  assert.deepEqual(plan, ["Stakeholders and decision owner", "Your plan and first step",
+    "Risks, signals and escalation", "How you check the outcome", "Follow-up and communication"]);
+  assert.notDeepEqual(plan, briefs["engineering-management"].structure);
+  assert.throws(() => shapeFor("nope", "Practical"), RangeError);
+});
+
+test("briefFor does not expose the shape fields", () => {
+  for (const t of slugs) {
+    for (const l of levels) {
+      const b = briefFor(t, l);
+      assert.ok(!("discussionShape" in b));
+      assert.ok(!("practicalShape" in b));
+    }
+  }
 });
