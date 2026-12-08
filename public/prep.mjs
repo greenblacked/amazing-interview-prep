@@ -52,6 +52,20 @@ export const briefs = deepFreeze({
       "Outcome with evidence",
       "What would change your mind",
     ],
+    discussionShape: [
+      "Situation and stakes",
+      "Your decision and who owned it",
+      "What you did",
+      "Outcome with evidence",
+      "What would change your mind",
+    ],
+    practicalShape: [
+      "Stakeholders and decision owner",
+      "Your plan and first step",
+      "Risks, signals and escalation",
+      "How you check the outcome",
+      "Follow-up and communication",
+    ],
     pitfalls: [
       "Saying we throughout, so your own decision stays invisible",
       "Ending on activity instead of a measurable result",
@@ -79,6 +93,12 @@ export const briefs = deepFreeze({
       "Optimize",
       "Derive complexity",
       "Test edge cases",
+    ],
+    discussionShape: [
+      "State the core idea",
+      "Work a small example or counterexample",
+      "Time and space cost",
+      "When the idea stops working",
     ],
     pitfalls: [
       "Starting to code before the problem is pinned down",
@@ -108,6 +128,12 @@ export const briefs = deepFreeze({
       "Failure modes and recovery",
       "Trade-offs and evolution",
     ],
+    discussionShape: [
+      "The requirement that drives the answer",
+      "Your choice and the main alternative",
+      "The trade-off, made explicit",
+      "How it fails and recovers",
+    ],
     pitfalls: [
       "Drawing a familiar architecture without tying it to requirements",
       "Naming technologies without saying why they fit",
@@ -135,6 +161,12 @@ export const briefs = deepFreeze({
       "NULLs, duplicates and ties",
       "Indexes and plan",
       "Validate the result",
+    ],
+    discussionShape: [
+      "What the SQL does, precisely",
+      "NULLs, duplicates and ties",
+      "Effect on the plan and cost",
+      "How you would check the result",
     ],
     pitfalls: [
       "Joining before checking the grain, which silently multiplies rows",
@@ -164,6 +196,12 @@ export const briefs = deepFreeze({
       "Extension and change",
       "Tests for risky transitions",
     ],
+    discussionShape: [
+      "The modelling choice",
+      "The invariant it protects",
+      "A small example",
+      "How it handles change",
+    ],
     pitfalls: [
       "Starting with classes before the use cases are listed",
       "Exposing mutable state that breaks the invariants",
@@ -192,6 +230,12 @@ export const briefs = deepFreeze({
       "Verify behavior",
       "Release and rollback criteria",
     ],
+    discussionShape: [
+      "Scope of the assistant’s task",
+      "How you verify the output",
+      "What you would reject and why",
+      "When you would not use an assistant",
+    ],
     pitfalls: [
       "Accepting a large diff because it looks plausible",
       "Letting the assistant write the tests that judge its own code",
@@ -211,6 +255,14 @@ export function briefFor(track, level) {
   }
   const { tag, focus, assess, structure, pitfalls, levels: bars } = briefs[track];
   return { tag, focus, assess, structure, pitfalls, bar: bars[level] };
+}
+
+/** Answer outline for a prompt kind: spoken prompts get the discussion shape. */
+export function shapeFor(track, kind) {
+  if (!Object.hasOwn(briefs, track)) throw new RangeError("Unknown interview track");
+  return kind === "Discussion" || kind === "Follow-up"
+    ? briefs[track].discussionShape
+    : (briefs[track].practicalShape ?? briefs[track].structure);
 }
 
 export function trackTag(track) {
