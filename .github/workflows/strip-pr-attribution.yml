@@ -1,14 +1,17 @@
 name: Strip PR attribution
 
 # Some PR clients append a tooling footer, header or Co-Authored-By trailer to every pull request
-# body they write, and no client setting turns it off. This job removes those lines on GitHub's
-# side, after each create or edit. It never checks out or runs the pull request's code: it reads and writes only the PR body.
+# body they write, and no client setting turns it off. The strip job removes those footers and
+# every Co-Authored-By line, for everyone, on GitHub's side, after each create or edit. The
+# check-commits job fails a pull request whose commit messages carry a Co-Authored-By trailer.
+# Neither job checks out or runs the pull request's code: the strip job reads and writes only the
+# PR body, and check-commits reads only the PR's commit messages.
 # Edits made with GITHUB_TOKEN start no new workflow runs, so its own edit does not trigger it again.
 # For a pull request that is already open or merged, run it by hand (Actions -> Strip PR attribution
 # -> Run workflow) with the pull request number.
 on:
   pull_request:
-    types: [opened, edited, reopened]
+    types: [opened, edited, reopened, synchronize]
     branches: [dev, stage, main]
   workflow_dispatch:
     inputs:
@@ -19,13 +22,13 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: strip-pr-attribution-${{ github.event.pull_request.number || inputs.pr_number }}
-  cancel-in-progress: false
-
 jobs:
   strip:
     name: Strip attribution from the PR body
+    # Serialised per pull request because it rewrites the body.
+    concurrency:
+      group: strip-pr-attribution-${{ github.event.pull_request.number || inputs.pr_number }}
+      cancel-in-progress: false
     # A fork's token is read-only; Dependabot bodies carry no such footer. Both apply to
     # pull_request events only; a manual run is started by someone with write access.
     if: >-
@@ -50,19 +53,14 @@ jobs:
           import json, re, sys
           # Patterns are assembled from parts so that this file does not match itself in a text search.
           tool = "".join(("cla", "ude"))
-          vendor = "".join(("anthr", "opic"))
-          trailer = r"^[ \t>*-]*co-authored-by[ \t]*:"
+          # Also catches quoted, bulleted, numbered, bold and code-wrapped forms.
+          trailer = r"^[ \t>*+`_-]*(\d+[.)][ \t]*)?[*_`]*co-authored-by[*_`]*[ \t]*:"
           bad = [
               re.compile(rf"generated (with|by) \[?{tool} code", re.I),
               re.compile(rf"<!--\s*{tool}-[\w-]*attribution", re.I),
               re.compile(rf"{tool}\.ai/code", re.I),
-              # Co-Authored-By trailers for the tool, in three forms: the vendor's noreply address
-              # under any display name; the tool's name with any noreply address; and the GitHub
-              # bot form "<tool>[bot] <id+<tool>[bot]@users.noreply.github.com>". A co-author line
-              # for a real person matches none of them and is kept.
-              re.compile(rf"{trailer}.*<[^>]*noreply@[\w.-]*{vendor}\.com>", re.I),
-              re.compile(rf"{trailer}[ \t]*{tool}\b[^<\n]*<[^>]*noreply@", re.I),
-              re.compile(rf"{trailer}[ \t]*{tool}\[bot\][^<\n]*<[^>]*@users\.noreply\.github\.com>", re.I),
+              # Every Co-Authored-By trailer is removed, whoever it names.
+              re.compile(trailer, re.I),
           ]
           src = open(sys.argv[1], encoding="utf-8").read() or ""
           lines = src.split("\n")
@@ -87,3 +85,65 @@ jobs:
             gh api -X PATCH "repos/$GH_REPO/pulls/$PR_NUMBER" --input "$RUNNER_TEMP/patch.json" --silent
             echo "PR #$PR_NUMBER body updated."
           fi
+
+  check-commits:
+    name: No co-author trailers in commits
+    # Fork and Dependabot pull requests are checked too: the job only reads commit messages with a
+    # read-only token, and skipping by actor could let a human push on a bot branch go unchecked.
+    # A newer push supersedes the run for the older head.
+    if: github.event_name == 'pull_request'
+    concurrency:
+      group: check-commits-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Fail on Co-authored-by trailers in commit messages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::PR number must be digits only"; exit 1; }
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::head SHA must be 40 hex characters"; exit 1; }
+          found=0
+          total=0
+          last=""
+          page=1
+          while :; do
+            commits="$RUNNER_TEMP/commits-$page.json"
+            gh api "repos/$GH_REPO/pulls/$PR_NUMBER/commits?per_page=100&page=$page" >"$commits"
+            count="$(jq 'length' "$commits")"
+            [[ "$count" -gt 0 ]] || break
+            total=$((total + count))
+            last="$(jq -r '.[-1].sha' "$commits")"
+            # A trailer is a line that starts with the key; a mid-sentence mention without a colon does not match.
+            hits="$RUNNER_TEMP/hits-$page.txt"
+            jq -r '.[] | select(.commit.message | split("\n") | any(.[]; test("^co-authored-by[ \\t]*:"; "i"))) | .sha[0:7]' "$commits" >"$hits"
+            while IFS= read -r sha; do
+              [[ -n "$sha" ]] || continue
+              echo "::error::Commit $sha has a Co-authored-by trailer; remove it from the commit message"
+              found=1
+            done <"$hits"
+            [[ "$count" -ge 100 ]] || break
+            page=$((page + 1))
+          done
+          # The API lists at most 250 commits per pull request; beyond that nothing could be checked.
+          if [[ "$total" -ge 250 ]]; then
+            echo "::error::PR has 250 or more commits; the API cannot list them all, so they cannot all be checked"
+            exit 1
+          fi
+          # Fail closed if the listing does not end at the head this run reports on (stale or newer push).
+          if [[ "$last" != "$HEAD_SHA" ]]; then
+            echo "::error::Commit list ends at ${last:0:7}, not the PR head ${HEAD_SHA:0:7}; re-run the check"
+            exit 1
+          fi
+          if [[ "$found" -ne 0 ]]; then
+            exit 1
+          fi
+          echo "No Co-authored-by trailers in the PR's commits."
