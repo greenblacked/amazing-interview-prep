@@ -1,0 +1,119 @@
+name: Prune one branch
+
+# Deletes one named branch from the Actions tab (Actions -> Prune one branch -> Run workflow, on main).
+# Cut release only removes branches that main already contains; this removes a single stale,
+# unmerged branch. Guards, all checked before anything is deleted:
+#   - it runs only on main;
+#   - the name is a plain ref name, and main, stage, dev and the default branch are refused;
+#   - the branch tip must equal the sha given, so only the commit you looked at is dropped;
+#   - protected branches and branches used by an open pull request (as head or base) are refused;
+#   - the delete itself is a push leased to the same sha, so it fails if the branch moved.
+# dry_run defaults to true and only prints the plan. Inputs reach the shell only through env.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch name to delete (not main, stage, dev or the default branch)
+        required: true
+        type: string
+      sha:
+        description: Expected 40-character tip commit of the branch
+        required: true
+        type: string
+      dry_run:
+        description: Only print what would be deleted
+        required: false
+        default: true
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: prune-branch
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Delete the branch if every guard passes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Deleting refs/heads/<branch>.
+      contents: write
+      # Checking that no open pull request uses the branch.
+      pull-requests: read
+    steps:
+      - name: Check the request and delete the branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ inputs.branch }}
+          EXPECTED_SHA: ${{ inputs.sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -Eeuo pipefail
+          fail() {
+            echo "::error::$1"
+            echo "Refused: $1" >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            fail "Run Prune one branch on main, not $GITHUB_REF"
+          fi
+
+          if [[ ! "$BRANCH" =~ ^[A-Za-z0-9._/-]+$ || "$BRANCH" == *..* || "$BRANCH" == -* \
+                || "$BRANCH" == /* || "$BRANCH" == */ || "$BRANCH" == *.lock ]]; then
+            fail "The branch name is not a plain, safe branch name"
+          fi
+          if [[ "$BRANCH" == main || "$BRANCH" == stage || "$BRANCH" == dev \
+                || "$BRANCH" == "$DEFAULT_BRANCH" ]]; then
+            fail "$BRANCH is a long-lived branch and is never deleted"
+          fi
+          if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            fail "sha must be 40 lowercase hex characters"
+          fi
+
+          errf=$(mktemp)
+          trap 'rm -f "$errf"' EXIT
+          if ! live=$(gh api "repos/$GH_REPO/git/ref/heads/$BRANCH" --jq .object.sha 2>"$errf"); then
+            fail "Could not read $BRANCH: $(head -c 200 "$errf")"
+          fi
+          if [[ "$live" != "$EXPECTED_SHA" ]]; then
+            fail "$BRANCH is at $live, not the expected $EXPECTED_SHA"
+          fi
+
+          protected=$(gh api "repos/$GH_REPO/branches/$BRANCH" --jq .protected)
+          if [[ "$protected" != false ]]; then
+            fail "$BRANCH is protected"
+          fi
+
+          open_head=$(gh api "repos/$GH_REPO/pulls?state=open&head=$OWNER:$BRANCH" --jq length)
+          open_base=$(gh api "repos/$GH_REPO/pulls?state=open&base=$BRANCH" --jq length)
+          if [[ "$open_head" != 0 || "$open_base" != 0 ]]; then
+            fail "An open pull request uses $BRANCH"
+          fi
+
+          if [[ "$DRY_RUN" == true ]]; then
+            echo "Dry run: would delete \`$BRANCH\` at \`$EXPECTED_SHA\`." >>"$GITHUB_STEP_SUMMARY"
+            echo "::notice::Dry run: would delete $BRANCH at $EXPECTED_SHA"
+            exit 0
+          fi
+
+          # No checkout and no token in a URL or on disk: an empty repository only carries the
+          # delete push, and the credential is passed as a one-off header.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work" "$errf"' EXIT
+          git init -q "$work"
+          cd "$work"
+          if ! git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+                 push --force-with-lease="refs/heads/$BRANCH:$EXPECTED_SHA" \
+                 "https://github.com/$GH_REPO.git" ":refs/heads/$BRANCH" 2>"$errf"; then
+            fail "Could not delete $BRANCH (it may have moved, or a ruleset blocks it): $(head -c 300 "$errf")"
+          fi
+          echo "Deleted \`$BRANCH\` (was \`$EXPECTED_SHA\`)." >>"$GITHUB_STEP_SUMMARY"
+          echo "::notice::Deleted $BRANCH (was $EXPECTED_SHA)"
