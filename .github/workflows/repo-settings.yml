@@ -1,0 +1,91 @@
+# Checks or applies the repository settings kept in .github/settings/: the
+# branch ruleset, the release tag ruleset, the deployment environments (with
+# their branch and tag rules) and the code scanning setup. It runs by hand only,
+# from main.
+#
+# The job reads its token from the repo-settings environment (secret
+# REPO_SETTINGS_TOKEN). The first run creates that environment; the apply then
+# sets its main-only deployment rule. The token needs these repository
+# permissions: Administration (read and write), Environments (read and write),
+# Secrets (read and write, only for removing repository secrets), Variables
+# (read) and Metadata (read). Scope it to this repository and give it an expiry.
+name: Repository settings
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check reports drift only; apply also enforces the settings
+        type: choice
+        options:
+          - check
+          - apply
+        default: check
+      remove_repository_secrets:
+        description: With apply, remove repository secrets once every environment holds its own
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: repo-settings
+  cancel-in-progress: false
+
+jobs:
+  settings:
+    name: Check or apply repository settings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: repo-settings
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse anything but main
+        env:
+          REMOVE: ${{ inputs.remove_repository_secrets }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error title=Wrong branch::This workflow runs only from main."
+            exit 1
+          fi
+          if [[ "$REMOVE" == "true" && "$MODE" != "apply" ]]; then
+            echo "::error title=Wrong mode::Removing repository secrets needs the apply mode."
+            exit 1
+          fi
+
+      - name: Require the settings token
+        env:
+          HAS_TOKEN: ${{ secrets.REPO_SETTINGS_TOKEN != '' }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$HAS_TOKEN" != "true" ]]; then
+            echo "::error title=Missing settings token::Add the REPO_SETTINGS_TOKEN secret to the repo-settings environment."
+            exit 1
+          fi
+
+      - name: Check out the repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Tool versions
+        run: |
+          set -Eeuo pipefail
+          gh --version
+          jq --version
+
+      - name: Check or apply
+        env:
+          GH_TOKEN: ${{ secrets.REPO_SETTINGS_TOKEN }}
+          MODE: ${{ inputs.mode }}
+          REMOVE: ${{ inputs.remove_repository_secrets }}
+        run: |
+          set -Eeuo pipefail
+          args=("--$MODE" "--repo" "$GITHUB_REPOSITORY")
+          if [[ "$REMOVE" == "true" ]]; then
+            args+=("--remove-repository-secrets")
+          fi
+          scripts/repo-settings.sh "${args[@]}"
