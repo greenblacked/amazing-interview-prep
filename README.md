@@ -10,7 +10,10 @@ Practice runs as a loop of brief, attempt, score and debrief. Before you start, 
 
 - Where a model answer exists, the studio asks you to try the prompt first. Revealing it without notes is allowed but flagged in the debrief.
 - Each prompt has a 0 to 2 scorecard (Missed, Partly, Clearly) against criteria for the track (a score can be cleared). Every prompt shows a suggested time and a bar for the time used, which changes when you pass it.
-- The two-hour clock keeps running if you switch tabs or open the overview. Use Pause clock for a break and Resume clock to continue from the time left, even after a reload in browsers that can save sessions. Where saving is unavailable, the session lives only in that tab and does not survive a reload. Choose Untimed before you begin to practice with no deadline, and the clock counts the time you practice instead.
+- The two-hour clock keeps running when you switch tabs or leave the session. Leave session shows whether the clock keeps running, is paused or untimed. Use Pause clock for a break and Resume clock to continue from the time left, even after a reload in browsers that can save sessions. Choose Untimed before you begin to practice with no deadline, and the clock counts the time you practice instead.
+- The studio warns at 30, 10, 5 and 1 minutes left, and the tab title shows the time left. When time runs out the notes become read-only and View debrief opens the debrief.
+- The studio remembers the last track and level you chose, under the key `interview:last`.
+- Where the browser cannot save, the save label says so, closing the tab asks first, and the session lives only in that tab and does not survive a reload. Download notes saves a Markdown file, or selects the text to copy where downloads are blocked. Saving works without the Web Locks API, but a second tab only guards edits where that API exists.
 - A pace check on the clock tells you when you are behind the plan, and a line under it names the question the plan expects you to be on.
 - The finish view gives a debrief with a work-on-next list, your notes for each prompt, and copy-as-Markdown and print options.
 - Past attempts: a summary of the latest 30 finished sessions for each track and level is stored in this browser under the key `interview:history`. The full notes, scores and self-review of the latest 10 are kept under `interview:attempt:<id>`, one key per attempt. From the prep sheet you can open the list: View, copy and print are available for the latest 10, older attempts keep only their summary, and any attempt can be deleted. Deleting an attempt also removes it from your recent results.
@@ -28,29 +31,45 @@ npm run dev
 
 Open the local URL printed by Wrangler. Only the static files under `public/` are served. The app has no runtime package dependencies, backend, analytics, or AI API billing.
 
-## First deployment
+Browser tests: `tests/browser` runs in CI against the static files with pinned Playwright browsers, and screenshots are attached to each run. To run them locally (optional):
 
-One Worker named `amazing-interview-prep` hosts production and two named Worker Previews, `dev` and `stage`. The production hostname is **interview.szolotov.com**. With the source on GitHub and the main, stage, and dev branches present, add **CLOUDFLARE_API_TOKEN** under repository Settings → Secrets and variables → Actions → Repository secrets. Use a Workers deployment token scoped to your Cloudflare account and the szolotov.com zone. It needs product-level Workers Admin to deploy the Worker and its previews, Workers Routes Write for domain binding, and Zone Read for account discovery. Optionally set CLOUDFLARE_ACCOUNT_ID if using a token without zone listing. The zone must be active and the three hostnames below must be available for Worker custom domains.
+```sh
+python -m pip install --require-hashes -r .github/requirements/browser.txt
+python -m playwright install chromium webkit
+python -m pytest tests/browser
+```
 
-After credentials are added, the scheduled Deploy workflow on main attempts first deployment every two hours at minute 23 UTC. GitHub controls the actual start time. For immediate execution, run **Actions → Deploy → Run workflow** on main. Bootstrap deploys the selected main revision to production. Once Wrangler succeeds, CI creates the dev preview, followed by stage. Each preview must serve its expected Git SHA and homepage on its named workers.dev URL. The custom domains remain configured for browser access. Branch pushes defer deployment until bootstrap publishes v1.0.0. A successful bootstrap publishes the v1.0.0 GitHub release and tag. Subsequent scheduled checks exit after finding the initial release.
+## Deployment
+
+One Worker named `amazing-interview-prep` hosts production and two named Worker Previews, `dev` and `stage`. The production hostname is **interview.szolotov.com**. The zone must be active and the three hostnames below must be available for Worker custom domains.
+
+Credentials live per GitHub environment (`dev`, `stage` and `production`): the secret `CLOUDFLARE_API_TOKEN` in each, and the optional variable `CLOUDFLARE_ACCOUNT_ID` (without it the account comes from the zone). Create the token from Cloudflare's Edit Cloudflare Workers template, limited to your account and the szolotov.com zone. It needs Workers Scripts Edit, Zone Read, DNS Edit and Workers Routes Edit. Give it an expiry.
+
+A repository-level `CLOUDFLARE_API_TOKEN` still works while the move is under way. The Repository settings workflow removes it once every environment has its own.
+
+The `dev` environment only accepts the `dev` branch, `stage` only the `stage` branch, and `production` only `v*` tags. Residual risk: a dev or stage deploy runs that branch's code with a token that can also deploy production, so write access to `dev` is production access.
+
+The bootstrap and its schedule are gone now that v1.0.0 exists. Each preview must serve its expected Git SHA and homepage on its named workers.dev URL, and the custom domains stay configured for browser access.
 
 | Environment | Source | Hostname |
 | --- | --- | --- |
 | Development | dev | dev.interview.szolotov.com |
 | Staging | stage | stage.interview.szolotov.com |
-| Production | initial main bootstrap, then vMAJOR.MINOR.PATCH tags on the current stage-to-main merge commit | interview.szolotov.com |
+| Production | vMAJOR.MINOR.PATCH tags on the current stage-to-main merge commit | interview.szolotov.com |
 
 ## Changes and releases
 
-Open feature PRs against dev. Promote dev to stage, then stage to main. PR validation runs session tests and a Wrangler dry run. After bootstrap, promotion PRs also verify that the source preview serves the exact PR head SHA and homepage. A newer PR revision cancels its older validation run. Use Actions → CI → Run workflow to recheck a branch manually. Tagged releases smoke-test the production workers.dev hostname. Deployment jobs rerun validation on the exact revision before using credentials. GitHub branch protection is an external repository setting. Set the CI validate check as required if branch rules are available for the repository.
+Open feature PRs against dev. Promote dev to stage, then stage to main. CI runs four checks, `validate`, `promotion`, `lint` and `browser`, plus Security (`gitleaks`, `zizmor`, `codeql` and `dependency-review`), weekly scans and Dependabot. Validation runs session tests and a Wrangler dry run. Promotion PRs wait for the source branch's Deploy, then verify that the preview serves the exact PR head SHA, the homepage, the CSP and the asset types. A newer PR revision cancels its older run; branch pushes are never cancelled. Use Actions → CI → Run workflow to recheck a branch manually. Deployment jobs rerun validation on the exact revision before using credentials.
 
-The Strip PR attribution workflow removes tool footers and every Co-authored-by line from pull request bodies, and fails a PR into dev, stage or main whose commits carry a Co-authored-by trailer (make "No co-author trailers in commits" a required check in branch rules to block the merge); run it by hand with a PR number to clean one that is already open or merged.
+Tagged production deploys record the active version first, verify the workers.dev hostname, and roll back automatically on failure. A cancelled or failed production deploy opens a "Production deploy failed" issue. The custom domain check only warns.
+
+The Strip PR attribution workflow removes tool footers and every Co-authored-by line from pull request bodies, and fails a PR into dev, stage or main whose commits carry a Co-authored-by trailer ("No co-author trailers in commits" is a required check); run it by hand with a PR number to clean one that is already open or merged.
 
 After promoting stage to main, run **Actions → Cut release → Run workflow** on main. Leave version empty to release the next minor version after the highest vX.Y.Z tag, or enter an exact vX.Y.Z greater than every existing tag. The workflow runs the same checks as the tagged deploy: main must be the merge commit of a stage-to-main pull request with the same tree. It then creates the annotated tag on main and starts Deploy on that tag, and its run summary links the Deploy run. The tagged deploy verifies the live Worker before publishing the GitHub release. To remove branches that main already contains, list them in delete_branches, separated by spaces. A branch is deleted only when it has no commits missing from main and no open pull request uses it. main, stage and dev are never deleted. Untick release_tag to clean up branches without releasing, and tick dry_run to see the plan without changing anything. Do not run cleanup while someone is pushing to the listed branches.
 
 An unmerged stale branch is removed by running **Actions → Prune one branch → Run workflow** on main with the branch name and its expected tip SHA. Leave dry_run ticked first to see the plan, then untick it to delete. The workflow refuses main, stage, dev, protected branches, branches with an open pull request and any branch whose tip differs from the given SHA.
 
-To restore service, use the production Worker's Deployments page in Cloudflare to roll back to the previous healthy version. Verify its revision and homepage, then revert the faulty change through dev, stage, and main and cut a new patch release with Cut release, entering the next patch version (vX.Y.Z+1) as version. The bootstrap scheduler idles after v1.0.0 is recorded.
+Rollback is automatic when a tagged deploy fails. To ship a fix, revert the faulty change through dev, stage and main and cut a patch release with Cut release, entering the next patch version (vX.Y.Z+1) as version. If a run was cancelled mid-deploy, the issue links it, so re-run that Deploy run. First check which revision is live with the `revision.txt` command below: if it is not the revision you expect, the cancelled run did not finish and the re-run is needed.
 
 ```sh
 curl -fsS https://interview.szolotov.com/revision.txt
@@ -58,3 +77,11 @@ curl -fsS https://interview.szolotov.com/ | head
 ```
 
 If activation fails, inspect the failed job for the environment and revision. A zone lookup error means the token cannot see the active zone. A domain binding error may indicate a conflicting DNS record. A smoke failure means the expected revision or homepage did not reach the public hostname within the retry window. Check DNS and certificate status before rerunning Deploy.
+
+## Repository settings
+
+`.github/settings` holds the branch ruleset (dev, stage and main need a pull request, merge commits only, resolved threads and the required checks `validate`, `promotion`, `lint`, `browser`, `gitleaks`, `zizmor`, `codeql`, `dependency-review` and "No co-author trailers in commits", with no deletion or force-push), the release-tag ruleset, the environment rules and the code scanning setup.
+
+The Repository settings workflow (Actions, run on main) checks or applies them with a fine-grained token stored as `REPO_SETTINGS_TOKEN` in the `repo-settings` environment. Scope the token to this repository only, with Administration, Environments and Secrets read and write, Variables and Metadata read, and an expiry.
+
+The rulesets never block Cut release, Prune one branch, Strip PR attribution or deploys.
