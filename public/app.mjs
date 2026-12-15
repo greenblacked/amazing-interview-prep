@@ -16,11 +16,20 @@ import {
   resumeClock,
   planStatus,
   practicedMs,
+  warningThreshold,
+  warningText,
+  documentTitle,
+  leaveHint,
+  notesFileName,
+  APP_TITLE,
 } from "./session.mjs";
 
 import {
   readRecord,
-  writeRecord,
+  saveRecord,
+  readLastActive,
+  writeLastActive,
+  RECORD_PREFIX,
   readHistory,
   archiveAttempt,
   readAttempt,
@@ -44,19 +53,43 @@ const reducedMotion = typeof matchMedia === "function"
   ? matchMedia("(prefers-reduced-motion: reduce)")
   : { matches: true };
 const memoryRecords = new Map();
-let activeTrack = tracks[0]?.slug;
-let activeLevel = levels[1] ?? levels[0];
+function deviceStorage() {
+  try { return window.localStorage ?? null; } catch { return null; }
+}
+const lastActive = readLastActive(deviceStorage(), { tracks: tracks.map(t => t.slug), levels });
+let activeTrack = lastActive?.track ?? tracks[0]?.slug;
+let activeLevel = lastActive?.level ?? levels[1] ?? levels[0];
+
+function rememberActive() {
+  writeLastActive(deviceStorage(), activeTrack, activeLevel);
+}
 let activeTimed = true;
 let lastShown = null;
 let session = null;
 let timerHandle = null;
 let enteredAt = null;
-let lastMilestone = Infinity;
-const MILESTONES = [30, 10, 1];
+let lastWarning = null;
+let saveState = "";
+let unloadGuard = false;
 
-function milestoneFor(ms) {
-  const hit = MILESTONES.filter(value => ms <= value * 60_000);
-  return hit.length ? Math.min(...hit) : Infinity;
+function onBeforeUnload(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function setUnloadGuard(on) {
+  if (on === unloadGuard) return;
+  unloadGuard = on;
+  if (on) window.addEventListener("beforeunload", onBeforeUnload);
+  else window.removeEventListener("beforeunload", onBeforeUnload);
+}
+
+function hasUnsavedRecords() {
+  return [...memoryRecords.values()].some(r => r?.session);
+}
+
+function setTitle(text) {
+  if (document.title !== text) document.title = text;
 }
 
 function loadRecord(key) {
@@ -65,21 +98,30 @@ function loadRecord(key) {
   catch { return { nextAttempt: 0 }; }
 }
 
-function setSaveState(text) {
-  const el = $("#save-state");
-  if (el.textContent !== text) el.textContent = text;
+function setSaveState(state) {
+  if (state !== saveState) {
+    saveState = state;
+    const el = $("#save-state");
+    if (state === "saved") {
+      el.textContent = "Saved on this device";
+      delete el.dataset.tone;
+    } else {
+      el.textContent = "Not saved on this device. Download your notes before you close this tab.";
+      el.dataset.tone = "error";
+    }
+  }
+  setUnloadGuard(hasUnsavedRecords());
 }
 
 function persist() {
   const key = recordKey(session.track, session.level);
-  try {
-    if (!navigator.locks) throw new Error("Persistent editing unavailable");
-    writeRecord(localStorage, key, session);
+  const storage = deviceStorage();
+  if (storage && saveRecord(storage, key, session)) {
     memoryRecords.delete(key);
-    setSaveState("Saved on this device");
-  } catch {
+    setSaveState("saved");
+  } else {
     memoryRecords.set(key, { session, nextAttempt: session.attempt + 1 });
-    setSaveState("Only in this tab · copy notes before closing");
+    setSaveState("memory");
   }
 }
 
@@ -146,6 +188,7 @@ function renderSelectors() {
     button.append(title, small, glyph);
     button.addEventListener("click", () => {
       activeTrack = track.slug;
+      rememberActive();
       renderSelectors();
       $('#track-grid [aria-checked="true"]').focus();
     });
@@ -167,6 +210,7 @@ function renderSelectors() {
     button.textContent = level;
     button.addEventListener("click", () => {
       activeLevel = level;
+      rememberActive();
       renderSelectors();
       $('#level-picker [aria-checked="true"]').focus();
     });
@@ -313,7 +357,10 @@ function renderResumeCallout() {
 }
 
 function showView(view) {
-  if (view !== "session") releaseEditor?.();
+  if (view !== "session") {
+    releaseEditor?.();
+    setTitle(APP_TITLE);
+  }
   welcomeView.hidden = view !== "welcome";
   sessionView.hidden = view !== "session";
   finishView.hidden = view !== "finish";
@@ -464,6 +511,7 @@ function openSession(record) {
   session = record;
   activeTrack = session.track;
   activeLevel = session.level;
+  rememberActive();
   if (isTimed(session) && remainingMs(session) <= 0) {
     completeSession(true);
     return;
@@ -490,10 +538,83 @@ function openSession(record) {
   renderQuestion();
   $("#question-title").focus({ preventScroll: true });
   enteredAt = isPaused(session) ? null : Date.now();
-  lastMilestone = milestoneFor(remainingMs(session));
+  lastWarning = undefined;
+  $("#time-warning").textContent = "";
+  $("#time-up").hidden = true;
+  setSessionLocked(false);
+  renderLeaveHint();
   updateTimer();
   clearInterval(timerHandle);
   timerHandle = setInterval(updateTimer, 1000);
+}
+
+function renderLeaveHint() {
+  const el = $("#leave-hint");
+  const text = session ? leaveHint(session) : "";
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setSessionLocked(locked) {
+  for (const selector of ["#notes-input", "#strengths-input", "#improve-input"]) $(selector).readOnly = locked;
+  for (const selector of ["#confidence-select", "#reviewed-check", "#pause-button", "#reveal-answer"]) $(selector).disabled = locked;
+  for (const el of document.querySelectorAll("#score-grid input, #score-grid button")) el.disabled = locked;
+}
+
+function expireSession() {
+  if (!session || session.status !== "in-progress") return;
+  clearInterval(timerHandle);
+  timerHandle = null;
+  settleConfirm?.("cancel");
+  if (helpDialog.open || helpDialog.hasAttribute("open")) closeDialog(helpDialog);
+  recordTime();
+  enteredAt = null;
+  saveQuestion();
+  $("#time-warning").textContent = "";
+  setSessionLocked(true);
+  $("#time-up").hidden = false;
+  renderLeaveHint();
+  setTitle(documentTitle("time-up"));
+  const heading = $("#time-up-title");
+  heading.focus({ preventScroll: true });
+  const bounds = heading.getBoundingClientRect();
+  if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+    heading.scrollIntoView({ block: "center", behavior: reducedMotion.matches ? "auto" : "smooth" });
+  }
+}
+
+function downloadNotes() {
+  if (!session) return;
+  if (!isExpiredInProgress(session)) saveQuestion();
+  const text = toMarkdown(session, summarize(session), trackNameFor(session.track));
+  const name = notesFileName(session);
+  const status = $("#download-status");
+  const canDownload = typeof Blob === "function"
+    && typeof URL !== "undefined"
+    && typeof URL.createObjectURL === "function"
+    && typeof HTMLAnchorElement !== "undefined"
+    && "download" in HTMLAnchorElement.prototype;
+  if (canDownload) {
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      status.textContent = `Download started: ${name}. If nothing appeared, check your downloads or try another browser.`;
+      return;
+    } catch {}
+  }
+  const area = $("#notes-export");
+  area.value = text;
+  area.hidden = false;
+  area.focus();
+  area.select();
+  if (typeof area.setSelectionRange === "function") area.setSelectionRange(0, area.value.length);
+  status.textContent = "Downloading is blocked here. Your notes are shown below in Markdown, so you can select and copy them.";
 }
 
 function activeQuestion() {
@@ -613,6 +734,9 @@ function renderQuestion() {
     index === total - 1 ? "Finish and debrief" : "Next prompt";
   updateQuestionHint();
   renderNoteCount(question.notes);
+  $("#download-status").textContent = "";
+  $("#notes-export").hidden = true;
+  setSessionLocked(isExpiredInProgress(session));
 }
 
 function renderNoteCount(text) {
@@ -753,6 +877,7 @@ function updateTimer() {
   if (!isTimed(session)) {
     timer.textContent = formatHms(Math.floor(practicedMs(session, now, enteredAt) / 1000));
     timer.classList.remove("urgent");
+    setTitle(documentTitle("session", { timed: false }));
     setPace("untimed");
     updateQuestionHint();
     return;
@@ -771,15 +896,14 @@ function updateTimer() {
     const planNow = $("#plan-now");
     if (planNow.textContent !== text) planNow.textContent = text;
   }
-  if (!paused) {
-    const m = milestoneFor(ms);
-    if (m < lastMilestone) {
-      $("#timer-announcer").textContent = `${m === 1 ? "1 minute" : m + " minutes"} left in the session.`;
-      lastMilestone = m;
-    }
+  const threshold = warningThreshold(ms);
+  if (threshold !== lastWarning) {
+    lastWarning = threshold;
+    $("#time-warning").textContent = warningText(threshold);
   }
+  setTitle(documentTitle("session", { ms, paused }));
   updateQuestionHint();
-  if (!paused && ms === 0) completeSession(true);
+  if (!paused && ms === 0) expireSession();
 }
 
 function togglePause() {
@@ -801,6 +925,7 @@ function togglePause() {
     }
   }
   persist();
+  renderLeaveHint();
   updateTimer();
   updateQuestionHint();
 }
@@ -812,6 +937,8 @@ const HISTORY_FAILED = "This attempt could not be saved to past attempts. Copy o
 function completeSession(expired = false) {
   if (!session || session.status === "complete") return;
   settleConfirm?.("cancel");
+  $("#time-up").hidden = true;
+  setSessionLocked(false);
   if (isPaused(session)) session = resumeClock(session, Date.now());
   if (!sessionView.hidden) {
     recordTime();
@@ -890,6 +1017,7 @@ function renderFinish(shown, summary, mode, { status = "", fromHistory = false }
   $("#finish-back-history").hidden = !(mode === "past" && fromHistory);
   $("#print-debrief").hidden = typeof window.print !== "function";
   showView("finish");
+  setTitle(mode === "live" ? documentTitle("finish") : APP_TITLE);
   if (shownStatus) {
     title.setAttribute("aria-describedby", "archive-status");
     setTimeout(() => {
@@ -1077,7 +1205,10 @@ async function deleteFromHistory(track, level, info) {
   }
   const key = recordKey(track, level);
   const held = memoryRecords.get(key);
-  if (held?.session?.id === info.id) memoryRecords.set(key, { nextAttempt: held.session.attempt + 1 });
+  if (held?.session?.id === info.id) {
+    memoryRecords.set(key, { nextAttempt: held.session.attempt + 1 });
+    setUnloadGuard(hasUnsavedRecords());
+  }
   showHistory(track, level, status, rows => {
     const row = neighbour === undefined
       ? null
@@ -1115,9 +1246,15 @@ $("#next-button").addEventListener("click", () =>
     : goToQuestion(session.currentIndex + 1),
 );
 $("#finish-early").addEventListener("click", requestFinish);
+$("#time-up-continue").addEventListener("click", () => completeSession(true));
+$("#download-notes").addEventListener("click", downloadNotes);
 
 async function requestFinish() {
   if (!session) return;
+  if (isExpiredInProgress(session)) {
+    completeSession(true);
+    return;
+  }
   const text = isTimed(session)
     ? `${formatDuration(remainingMs(session))} left on the clock. Finishing stops the timer and marks this session complete, so you can’t resume it. Your notes stay in past attempts.`
     : "Finishing marks this untimed session complete, so you can’t resume it. Your notes stay in past attempts.";
@@ -1144,11 +1281,22 @@ document.addEventListener("visibilitychange", () => {
       recordTime();
       persist();
     } else pauseTiming();
-  } else if (enteredAt === null && !isPaused(session)) enteredAt = Date.now();
+  } else if (enteredAt === null && !isPaused(session) && !isExpiredInProgress(session)) enteredAt = Date.now();
 });
 window.addEventListener("pagehide", pauseTiming);
+window.addEventListener("storage", event => {
+  if (navigator.locks || !session || sessionView.hidden) return;
+  if (event.key !== null && event.key !== RECORD_PREFIX + recordKey(session.track, session.level)) return;
+  clearInterval(timerHandle);
+  timerHandle = null;
+  enteredAt = null;
+  session = null;
+  renderSelectors();
+  showView("welcome");
+  $("#editor-message").textContent = "This session changed in another tab. Resume it here to keep editing in this tab.";
+});
 window.addEventListener("pageshow", () => {
-  if (!session || sessionView.hidden || isPaused(session)) return;
+  if (!session || sessionView.hidden || isPaused(session) || isExpiredInProgress(session)) return;
   if (enteredAt === null) enteredAt = Date.now();
 });
 

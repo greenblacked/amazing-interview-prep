@@ -18,6 +18,7 @@
   --rule: #c3cfdb;
   --margin: #e2a395;
   --urgent: #a63a26;
+  --danger: var(--urgent);
   --urgent-soft: #fbe6df;
   --amber: #7a5200;
   --amber-soft: #f6ebd2;
@@ -329,7 +330,7 @@ main {
 }
 
 .button-danger {
-  background: var(--urgent);
+  background: var(--danger);
   color: var(--accent-ink);
 }
 
@@ -862,8 +863,12 @@ dialog[open] {
 
 #editor-message {
   margin-top: var(--s3);
-  color: var(--urgent);
+  color: var(--ink);
   font-size: var(--fs-base);
+}
+
+#editor-message[data-tone="error"] {
+  color: var(--danger);
 }
 
 #editor-message:empty {
@@ -1055,6 +1060,77 @@ dialog[open] {
   font-family: var(--mono);
   font-size: var(--fs-2xs);
   color: var(--muted);
+}
+
+.leave-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s1);
+}
+
+.leave-hint {
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  color: var(--muted);
+}
+
+.time-warning {
+  margin: var(--s2) 0;
+  padding: var(--s2) var(--s3);
+  border-inline-start: 3px solid var(--danger);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+
+/* Keep the live region rendered when empty so screen readers announce the first change. */
+.time-warning:empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.time-up {
+  margin: var(--s4) 0;
+  padding: var(--s4) var(--s5);
+  background: var(--urgent-soft);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  color: var(--ink);
+}
+
+.time-up h2 {
+  font-family: var(--serif);
+  font-size: var(--fs-xl);
+}
+
+.time-up button {
+  margin-top: var(--s3);
+}
+
+#notes-input[readonly],
+.review-input[readonly] {
+  background-color: var(--surface-2);
+}
+
+.download-status {
+  flex-basis: 100%;
+  font-size: var(--fs-2xs);
+}
+
+.download-status:empty {
+  flex-basis: 0;
+}
+
+.notes-card > .review-check {
+  margin: 0;
+  padding: 0 var(--s4) var(--s3);
+}
+
+.notes-card > .debrief-text {
+  width: calc(100% - 2 * var(--s4));
+  margin: var(--s3) var(--s4);
 }
 
 #timer-progress {
@@ -1377,6 +1453,11 @@ dialog[open] {
   color: var(--muted);
 }
 
+#save-state[data-tone="error"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .notes-intro {
   padding: 0 var(--s4) var(--s3);
   font-size: var(--fs-sm);
@@ -1407,7 +1488,8 @@ dialog[open] {
   display: none;
 }
 
-#notes-input::placeholder {
+#notes-input::placeholder,
+.review-input::placeholder {
   color: var(--muted);
   opacity: 1;
 }
@@ -1419,6 +1501,8 @@ dialog[open] {
 
 .notes-bottom {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--s3);
   padding: var(--s3) var(--s4);
@@ -1857,6 +1941,10 @@ dialog[open] {
 }
 
 @media (max-width: 759px) {
+  .leave-wrap {
+    flex-basis: 100%;
+  }
+
   .local-status {
     display: none;
   }
@@ -1976,6 +2064,17 @@ dialog[open] {
 }
 
 @media (forced-colors: active) {
+  .time-up,
+  .time-warning {
+    border-color: CanvasText;
+    forced-color-adjust: auto;
+  }
+
+  #save-state[data-tone="error"] {
+    color: CanvasText;
+    text-decoration: underline;
+  }
+
   .track-option[aria-checked="true"] {
     outline: 3px solid Highlight;
     outline-offset: 2px;
@@ -2090,6 +2189,12 @@ dialog[open] {
   #timer-progress,
   #timer-tape,
   #plan-now,
+  #time-warning,
+  #time-up,
+  #download-notes,
+  #download-status,
+  #notes-export,
+  .leave-hint,
   #pause-button,
   .history-actions,
   #history-status,

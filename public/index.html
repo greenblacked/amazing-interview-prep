@@ -115,9 +115,7 @@
 
         <section id="session-view" class="session-view" hidden>
           <div class="session-topline">
-            <button id="back-button" class="text-button">
-              Session overview
-            </button>
+            <div class="leave-wrap"><button id="back-button" type="button" class="text-button" aria-describedby="leave-hint">Leave session</button><span id="leave-hint" class="leave-hint">Clock keeps running</span></div>
             <div class="session-meta">
               <span id="session-track-label"></span>
               <span class="meta-divider" aria-hidden="true">·</span>
@@ -144,6 +142,12 @@
             <span class="tape-mark" aria-hidden="true"></span>
           </div>
           <p id="plan-now" class="plan-now"></p>
+          <p id="time-warning" class="time-warning" role="status"></p>
+          <section id="time-up" class="time-up" hidden aria-labelledby="time-up-title">
+            <h2 id="time-up-title" tabindex="-1">Time is up</h2>
+            <p>Your two hours are over. You can still read your notes. Open the debrief to see what to work on next.</p>
+            <button id="time-up-continue" type="button" class="button button-primary">View debrief</button>
+          </section>
           <div class="workspace">
             <aside class="question-rail" aria-label="Session questions">
               <div class="rail-heading">
@@ -210,7 +214,12 @@
                 <div class="notes-bottom">
                   <span id="note-count">0 words</span>
                   <span>Private to this device</span>
+                  <button id="download-notes" type="button" class="text-button">Download notes</button>
+                  <span id="download-status" class="download-status" role="status"></span>
                 </div>
+                <label class="sr-only" for="notes-export">Notes in Markdown</label>
+                <textarea id="notes-export" class="debrief-text" readonly hidden></textarea>
+                <label class="review-check"><input id="reviewed-check" type="checkbox" /><span>Mark this prompt reviewed</span></label>
               </div>
               <details class="rubric-card scorecard" id="rubric-details">
                 <summary>
@@ -241,7 +250,6 @@
                     class="review-input"
                     placeholder="One thing to try next time..."
                   ></textarea>
-                  <label class="review-check"><input id="reviewed-check" type="checkbox" /><span>Mark this prompt reviewed</span></label>
                 </div>
               </details>
             </aside>
@@ -317,7 +325,7 @@
           Spend 40 minutes on four opening questions and their follow-ups, then 80 minutes on four practical cases. Read the prep sheet first, try each prompt before opening any model answer, then score yourself against the interviewer’s criteria.
         </p>
         <p>
-          The session clock keeps running if you switch tabs or open the overview. Use Pause clock for a break, or choose Untimed before you begin. Notes, scores and past attempts are saved only in this browser. There are no accounts, analytics or backend, so your notes are never uploaded.
+          The session clock keeps running if you switch tabs or leave the session. It warns you when 30, 10, 5 and 1 minutes are left. Use Pause clock for a break, or choose Untimed before you begin. Notes, scores and past attempts are saved only in this browser. There are no accounts, analytics or backend, so your notes are never uploaded.
         </p>
         <button id="help-done" class="button button-primary">Got it</button>
       </div>
