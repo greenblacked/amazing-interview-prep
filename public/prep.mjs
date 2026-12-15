@@ -4,9 +4,12 @@ export const SCORE_LABELS = Object.freeze(["Missed", "Partly", "Clearly"]);
 
 export const PACE_LABELS = Object.freeze({
   steady: "On pace",
+  behind: "Behind plan",
   wrap: "Last 30 minutes",
   final: "Final 10 minutes",
   done: "Time is up",
+  paused: "Clock paused",
+  untimed: "Untimed",
 });
 
 /** Pace state for the session clock, from the milliseconds left. */
@@ -15,6 +18,24 @@ export function paceFor(ms) {
   if (ms <= 10 * 60_000) return "final";
   if (ms <= 30 * 60_000) return "wrap";
   return "steady";
+}
+
+/** Pace state shown on the clock: untimed and paused win, then time left, then the plan. */
+export function paceState(ms, { timed = true, paused = false, behind = 0 } = {}) {
+  if (!timed) return "untimed";
+  if (paused) return "paused";
+  const base = paceFor(ms);
+  return base === "steady" && behind >= 1 ? "behind" : base;
+}
+
+/** Running clock text: m:ss below an hour, h:mm:ss from an hour. */
+export function formatClock(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return "0:00";
+  const total = Math.floor(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
 export function formatDuration(ms) {

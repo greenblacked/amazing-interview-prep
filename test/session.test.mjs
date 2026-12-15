@@ -9,6 +9,13 @@ import {
   finishedAtFor,
   isExpiredInProgress,
   liveSpentMs,
+  isTimed,
+  isPaused,
+  pauseClock,
+  resumeClock,
+  plannedIndexAt,
+  planStatus,
+  practicedMs,
   SESSION_MINUTES,
   QUESTION_MINUTES,
 } from "../public/session.mjs";
@@ -191,4 +198,169 @@ test("liveSpentMs adds the open stretch to saved time", () => {
   assert.equal(liveSpentMs(1000, null, 5000), 1000);
   assert.equal(liveSpentMs(1000, 2000, 5000), 4000);
   assert.equal(liveSpentMs(undefined, 6000, 5000), 0);
+});
+
+const H = 3_600_000;
+const MIN = 60_000;
+const fresh = (extra = {}) => createSession({ track: "coding", level: "Senior", cases, attempt: 0, now: 1000, ...extra });
+
+test("a new session is timed, running and has no pause history", () => {
+  const s = fresh();
+  assert.equal(s.timed, true);
+  assert.equal(s.deadlineAt, 1000 + 2 * H);
+  assert.equal(s.pausedAt, null);
+  assert.equal(s.pausedRemainingMs, null);
+  assert.equal(s.pausedTotalMs, 0);
+  assert.equal(isTimed(s), true);
+  assert.equal(isPaused(s), false);
+});
+
+test("an untimed session has no deadline and never expires", () => {
+  const s = fresh({ timed: false });
+  assert.equal(s.timed, false);
+  assert.equal(s.deadlineAt, null);
+  assert.equal(isTimed(s), false);
+  assert.equal(isPaused(s), false);
+  assert.equal(remainingMs(s, 5), Infinity);
+  assert.equal(isExpiredInProgress(s, 1e15), false);
+  assert.equal(finishedAtFor(s, true, 5000), 5000);
+  assert.equal(planStatus(s, 5000), null);
+  assert.equal(isTimed({}), true);
+});
+
+test("pauseClock freezes the time left whatever the clock does afterwards", () => {
+  const s = fresh();
+  const T = 1000 + 10 * MIN;
+  const paused = pauseClock(s, T);
+  const frozen = 2 * H - 10 * MIN;
+  assert.equal(isPaused(paused), true);
+  assert.equal(paused.pausedAt, T);
+  assert.equal(paused.pausedRemainingMs, frozen);
+  assert.equal(remainingMs(paused, T + H), frozen);
+  assert.equal(remainingMs(paused, T - H), frozen);
+  assert.equal(remainingMs(paused, s.deadlineAt + 5 * H), frozen);
+});
+
+test("a paused session never counts as expired", () => {
+  const paused = pauseClock(fresh(), 2000);
+  assert.equal(isExpiredInProgress(paused, paused.deadlineAt + 10 * H), false);
+  assert.equal(isExpiredInProgress(fresh(), fresh().deadlineAt + 1), true);
+});
+
+test("resumeClock restarts from the frozen time and adds the pause to the total", () => {
+  const s = fresh();
+  const paused = pauseClock(s, 1000 + 30 * MIN);
+  const frozen = paused.pausedRemainingMs;
+  const X = 45 * MIN;
+  const resumed = resumeClock(paused, paused.pausedAt + X);
+  assert.equal(resumed.deadlineAt, paused.pausedAt + X + frozen);
+  assert.equal(resumed.pausedAt, null);
+  assert.equal(resumed.pausedRemainingMs, null);
+  assert.equal(resumed.pausedTotalMs, X);
+  assert.equal(isPaused(resumed), false);
+  assert.equal(remainingMs(resumed, paused.pausedAt + X), frozen);
+  const again = resumeClock(pauseClock(resumed, resumed.deadlineAt - 60 * MIN), resumed.deadlineAt + 1000);
+  assert.equal(again.pausedTotalMs, X + 60 * MIN + 1000);
+});
+
+test("resumeClock with a clock that moved back adds no pause time", () => {
+  const paused = pauseClock(fresh(), 50_000);
+  const resumed = resumeClock(paused, 10_000);
+  assert.equal(resumed.pausedTotalMs, 0);
+  assert.equal(resumed.deadlineAt, 10_000 + paused.pausedRemainingMs);
+});
+
+test("pauseClock and resumeClock never mutate their input", () => {
+  const s = fresh();
+  const before = structuredClone(s);
+  const paused = pauseClock(s, 5000);
+  assert.notEqual(paused, s);
+  assert.deepEqual(s, before);
+  const pausedBefore = structuredClone(paused);
+  const resumed = resumeClock(paused, 9000);
+  assert.notEqual(resumed, paused);
+  assert.deepEqual(paused, pausedBefore);
+});
+
+test("a paused session survives a save and reload", () => {
+  const paused = pauseClock(fresh(), 5000);
+  const parsed = JSON.parse(JSON.stringify(paused));
+  assert.equal(remainingMs(parsed, 5000 + 30 * H), remainingMs(paused, 5000));
+  assert.equal(isPaused(parsed), true);
+  const resumed = resumeClock(parsed, 5000 + 30 * H);
+  assert.equal(resumed.deadlineAt, 5000 + 30 * H + paused.pausedRemainingMs);
+  assert.equal(resumed.pausedTotalMs, 30 * H);
+});
+
+test("pause and resume are no-ops that return the same object", () => {
+  const untimed = fresh({ timed: false });
+  assert.equal(pauseClock(untimed, 5000), untimed);
+  const paused = pauseClock(fresh(), 5000);
+  assert.equal(pauseClock(paused, 6000), paused);
+  const complete = { ...fresh(), status: "complete" };
+  assert.equal(pauseClock(complete, 5000), complete);
+  const s = fresh();
+  assert.equal(pauseClock(s, s.deadlineAt), s);
+  assert.equal(pauseClock(s, s.deadlineAt + 1), s);
+  assert.equal(resumeClock(s, 5000), s);
+  assert.equal(resumeClock(untimed, 5000), untimed);
+});
+
+test("plannedIndexAt walks the planned windows of a real session", () => {
+  const s = fresh();
+  assert.equal(s.questions.length, 12);
+  const at = minutes => plannedIndexAt(s, minutes * MIN);
+  assert.equal(at(0), 0);
+  assert.equal(plannedIndexAt(s, 5 * MIN - 1000), 0);
+  assert.equal(at(5), 1);
+  assert.equal(plannedIndexAt(s, 40 * MIN - 1000), 7);
+  assert.equal(at(40), 8);
+  assert.equal(at(60), 9);
+  assert.equal(plannedIndexAt(s, 120 * MIN - 1000), 11);
+  assert.equal(at(500), 11);
+  assert.equal(plannedIndexAt(s, -1), 0);
+});
+
+test("plannedIndexAt gives legacy questions twenty-minute windows and tolerates no questions", () => {
+  const legacy = { questions: [{}, {}, {}] };
+  assert.equal(plannedIndexAt(legacy, 19 * MIN), 0);
+  assert.equal(plannedIndexAt(legacy, 20 * MIN), 1);
+  assert.equal(plannedIndexAt(legacy, 59 * MIN), 2);
+  assert.equal(plannedIndexAt(legacy, 600 * MIN), 2);
+  assert.equal(plannedIndexAt({ questions: [] }, 10 * MIN), 0);
+  assert.equal(plannedIndexAt({}, 10 * MIN), 0);
+});
+
+test("planStatus reports how far behind the plan the current prompt is", () => {
+  const s = { ...fresh(), currentIndex: 2 };
+  assert.deepEqual(planStatus(s, s.startedAt + 45 * MIN), { plannedIndex: 8, behind: 6 });
+  assert.deepEqual(planStatus({ ...s, currentIndex: 9 }, s.startedAt + 45 * MIN), { plannedIndex: 8, behind: -1 });
+  const paused = pauseClock(s, s.startedAt + 45 * MIN);
+  assert.deepEqual(planStatus(paused, s.startedAt + 90 * H), { plannedIndex: 8, behind: 6 });
+  assert.equal(planStatus({ ...s, status: "complete" }, s.startedAt), null);
+  assert.equal(planStatus({ ...s, questions: [] }, s.startedAt), null);
+  assert.deepEqual(planStatus(s, s.startedAt + 500 * H), { plannedIndex: 11, behind: 9 });
+});
+
+test("practicedMs sums saved prompt time and the open stretch", () => {
+  const s = { questions: [{ spentMs: 1000 }, { spentMs: -500 }, {}, { spentMs: 2000 }] };
+  assert.equal(practicedMs(s, 9000, null), 3000);
+  assert.equal(practicedMs(s, 9000, undefined), 3000);
+  assert.equal(practicedMs(s, 9000, 6000), 6000);
+  assert.equal(practicedMs(s, 9000, 12000), 3000);
+  assert.equal(practicedMs({}, 9000, 8000), 1000);
+});
+
+test("discussion prompts take the bank round id and follow-ups share its round id", async () => {
+  const { discussionRounds } = await import("../public/bank.mjs");
+  const s = fresh();
+  const rounds = discussionRounds("coding");
+  const spoken = s.questions.filter(q => q.kind !== "Practical");
+  assert.equal(spoken.length, 8);
+  assert.ok(spoken.every(q => rounds.some(r => r.id === q.roundId)));
+  for (const q of spoken) {
+    assert.equal(q.id, q.kind === "Discussion" ? q.roundId : q.roundId + "-follow-up");
+  }
+  assert.equal(new Set(s.questions.map(q => q.id)).size, 12);
+  assert.ok(s.questions.filter(q => q.kind === "Practical").every(q => !("roundId" in q)));
 });
