@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 repo="repos/${GITHUB_REPOSITORY:?}"
 sha=${GITHUB_SHA:?}
 current=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
