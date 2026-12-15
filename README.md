@@ -9,10 +9,12 @@ The five technical formats follow the [Tech OA & Interview Questions collection]
 Practice runs as a loop of brief, attempt, score and debrief. Before you start, a prep sheet for your track and level shows what interviewers listen for, the shape of a good answer, common misses and the bar for the level, plus your recent results at that level. During the session:
 
 - Where a model answer exists, the studio asks you to try the prompt first. Revealing it without notes is allowed but flagged in the debrief.
-- Each prompt has a 0 to 2 scorecard (Missed, Partly, Clearly) against criteria for the track (a score can be cleared), and the time used is shown against its allowance.
-- The finish view gives a debrief with a work-on-next list and a copy-as-Markdown export.
-- History keeps a summary of the latest 30 finished sessions for each track and level, stored in this browser under the key `interview:history`.
-- Clearing site data removes it, along with your notes.
+- Each prompt has a 0 to 2 scorecard (Missed, Partly, Clearly) against criteria for the track (a score can be cleared). Every prompt shows a suggested time and a bar for the time used, which changes when you pass it.
+- The two-hour clock keeps running if you switch tabs or open the overview. Use Pause clock for a break and Resume clock to continue from the time left, even after a reload in browsers that can save sessions. Where saving is unavailable, the session lives only in that tab and does not survive a reload. Choose Untimed before you begin to practice with no deadline, and the clock counts the time you practice instead.
+- A pace check on the clock tells you when you are behind the plan, and a line under it names the question the plan expects you to be on.
+- The finish view gives a debrief with a work-on-next list, your notes for each prompt, and copy-as-Markdown and print options.
+- Past attempts: a summary of the latest 30 finished sessions for each track and level is stored in this browser under the key `interview:history`. The full notes, scores and self-review of the latest 10 are kept under `interview:attempt:<id>`, one key per attempt. From the prep sheet you can open the list: View, copy and print are available for the latest 10, older attempts keep only their summary, and any attempt can be deleted. Deleting an attempt also removes it from your recent results.
+- Clearing site data removes everything the studio stores, including your notes.
 
 ## Run locally
 

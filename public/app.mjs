@@ -1,4 +1,4 @@
-import { tracks, levels, questions, practiceAnswer } from "./bank.mjs";
+import { tracks, levels, questions, answerFor, examplesFor, levelSummaries } from "./bank.mjs";
 import {
   createSession,
   remainingMs,
@@ -10,16 +10,35 @@ import {
   finishedAtFor,
   isExpiredInProgress,
   liveSpentMs,
+  isTimed,
+  isPaused,
+  pauseClock,
+  resumeClock,
+  planStatus,
+  practicedMs,
 } from "./session.mjs";
 
-import { readRecord, writeRecord, readHistory, appendHistory } from "./storage.mjs";
-import { briefFor, criteriaFor, SCORE_LABELS, trackTag, paceFor, PACE_LABELS, formatDuration, shapeFor } from "./prep.mjs";
-import { summarize, toMarkdown, historyEntry, readiness, addTime, wordCount, spentMinutes, isOverTime } from "./debrief.mjs";
+import {
+  readRecord,
+  writeRecord,
+  readHistory,
+  archiveAttempt,
+  readAttempt,
+  deleteAttempt,
+  ensureArchived,
+  hasAttempt,
+  listAttempts,
+  HISTORY_LIMIT,
+  ARCHIVE_LIMIT,
+} from "./storage.mjs";
+import { briefFor, criteriaFor, SCORE_LABELS, trackTag, PACE_LABELS, paceState, formatClock, formatDuration, shapeFor } from "./prep.mjs";
+import { summarize, toMarkdown, historyEntry, attemptSummary, localDate, readiness, addTime, wordCount, isOverTime } from "./debrief.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const welcomeView = $("#welcome-view");
 const sessionView = $("#session-view");
 const finishView = $("#finish-view");
+const historyView = $("#history-view");
 let releaseEditor;
 const reducedMotion = typeof matchMedia === "function"
   ? matchMedia("(prefers-reduced-motion: reduce)")
@@ -27,6 +46,8 @@ const reducedMotion = typeof matchMedia === "function"
 const memoryRecords = new Map();
 let activeTrack = tracks[0]?.slug;
 let activeLevel = levels[1] ?? levels[0];
+let activeTimed = true;
+let lastShown = null;
 let session = null;
 let timerHandle = null;
 let enteredAt = null;
@@ -155,7 +176,38 @@ function renderSelectors() {
     );
     levelPicker.append(button);
   });
+  $("#level-description").textContent = levelSummaries[activeLevel] ?? "";
+  const clockPicker = $("#clock-picker");
+  clockPicker.replaceChildren();
+  [
+    { timed: true, key: "timed", text: "Timed · 2 h" },
+    { timed: false, key: "untimed", text: "Untimed" },
+  ].forEach((option) => {
+    const button = document.createElement("button");
+    button.className = "level-option";
+    button.type = "button";
+    button.setAttribute("role", "radio");
+    button.setAttribute("aria-checked", String(option.timed === activeTimed));
+    button.tabIndex = option.timed === activeTimed ? 0 : -1;
+    button.dataset.clock = option.key;
+    button.textContent = option.text;
+    button.addEventListener("click", () => {
+      activeTimed = option.timed;
+      renderSelectors();
+      $('#clock-picker [aria-checked="true"]').focus();
+    });
+    button.addEventListener(
+      "keydown",
+      radioKeyHandler(".level-option", button),
+    );
+    clockPicker.append(button);
+  });
   $("#track-description").textContent = activeTrackObject()?.description ?? "";
+  const unfinished = loadRecord(recordKey()).session;
+  const open = unfinished?.status === "in-progress" && !isExpiredInProgress(unfinished);
+  const start = $("#start-button");
+  start.textContent = open ? "Start a new session" : "Begin session";
+  start.className = open ? "button button-quiet" : "button button-primary";
   renderBrief();
   renderResumeCallout();
 }
@@ -181,6 +233,10 @@ function renderBrief() {
   fillList("#brief-pitfalls", brief.pitfalls);
   let history = [];
   try { history = readHistory(localStorage); } catch {}
+  const past = listAttempts(history, activeTrack, activeLevel).length;
+  const historyButton = $("#history-button");
+  historyButton.hidden = past === 0;
+  historyButton.textContent = `Past attempts (${past})`;
   const r = readiness(history, activeTrack, activeLevel);
   const line = $("#brief-history");
   if (r.sessions === 0) {
@@ -233,12 +289,13 @@ function renderResumeCallout() {
     li.className = "unfinished-item";
     const label = document.createElement("span");
     const expired = isExpiredInProgress(saved);
-    label.textContent = expired
-      ? `${t.name} · ${lvl} · time is up`
-      : `${t.name} · ${lvl} · ${formatDuration(remainingMs(saved))} left`;
+    if (expired) label.textContent = `${t.name} · ${lvl} · time is up`;
+    else if (!isTimed(saved)) label.textContent = `${t.name} · ${lvl} · untimed`;
+    else if (isPaused(saved)) label.textContent = `${t.name} · ${lvl} · paused, ${formatDuration(remainingMs(saved))} left`;
+    else label.textContent = `${t.name} · ${lvl} · ${formatDuration(remainingMs(saved))} left`;
     const resume = document.createElement("button");
     resume.type = "button";
-    resume.className = "button button-quiet";
+    resume.className = t.slug === activeTrack && lvl === activeLevel ? "button button-primary" : "text-button";
     resume.textContent = expired ? "View debrief" : "Resume";
     resume.setAttribute("aria-label", expired ? `View debrief for ${t.name} ${lvl} session` : `Resume ${t.name} ${lvl} session`);
     resume.dataset.key = recordKey(t.slug, lvl);
@@ -260,6 +317,7 @@ function showView(view) {
   welcomeView.hidden = view !== "welcome";
   sessionView.hidden = view !== "session";
   finishView.hidden = view !== "finish";
+  historyView.hidden = view !== "history";
   const section = document.getElementById(view + "-view");
   if (view !== "session") section.querySelector("h1").focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -287,35 +345,48 @@ function closeDialog(dialog) {
 
 let settleConfirm = null;
 
-function confirmAction({ title, text, accept = "Confirm", cancel = "Keep going" }) {
+/** Resolves "accept", "cancel" or "extra". Without a modal dialog it falls back to window.confirm. */
+function confirmAction({ title, text, accept = "Confirm", cancel = "Cancel", extra = "", danger = false, focus = "cancel" }) {
   const dialog = $("#confirm-dialog");
   if (typeof dialog.showModal !== "function") {
-    return Promise.resolve(window.confirm(`${title}\n\n${text}`));
+    return Promise.resolve(window.confirm(`${title}\n\n${text}`) ? "accept" : "cancel");
   }
+  settleConfirm?.("cancel");
+  const acceptButton = $("#confirm-accept");
+  const cancelButton = $("#confirm-cancel");
+  const extraButton = $("#confirm-extra");
   $("#confirm-title").textContent = title;
   $("#confirm-text").textContent = text;
-  $("#confirm-accept").textContent = accept;
-  $("#confirm-cancel").textContent = cancel;
+  acceptButton.textContent = accept;
+  acceptButton.className = danger ? "button button-danger" : "button button-primary";
+  cancelButton.textContent = cancel;
+  extraButton.textContent = extra;
+  extraButton.hidden = !extra;
+  const opener = document.activeElement;
   return new Promise(resolve => {
-    const onAccept = () => done(true);
-    const onCancel = () => done(false);
-    const onBackdrop = event => { if (event.target === dialog) done(false); };
+    const onAccept = () => done("accept");
+    const onCancel = () => done("cancel");
+    const onExtra = () => done("extra");
+    const onBackdrop = event => { if (event.target === dialog) done("cancel"); };
     function done(value) {
       settleConfirm = null;
-      $("#confirm-accept").removeEventListener("click", onAccept);
-      $("#confirm-cancel").removeEventListener("click", onCancel);
+      acceptButton.removeEventListener("click", onAccept);
+      cancelButton.removeEventListener("click", onCancel);
+      extraButton.removeEventListener("click", onExtra);
       dialog.removeEventListener("cancel", onCancel);
       dialog.removeEventListener("click", onBackdrop);
       if (dialog.open) dialog.close();
+      if (opener?.isConnected && typeof opener.focus === "function") opener.focus({ preventScroll: true });
       resolve(value);
     }
     settleConfirm = done;
-    $("#confirm-accept").addEventListener("click", onAccept);
-    $("#confirm-cancel").addEventListener("click", onCancel);
+    acceptButton.addEventListener("click", onAccept);
+    cancelButton.addEventListener("click", onCancel);
+    extraButton.addEventListener("click", onExtra);
     dialog.addEventListener("cancel", onCancel);
     dialog.addEventListener("click", onBackdrop);
     dialog.showModal();
-    $("#confirm-cancel").focus();
+    (focus === "extra" && extra ? extraButton : cancelButton).focus();
   });
 }
 
@@ -325,13 +396,56 @@ async function startNewSession(record) {
     openSession(unfinished);
     return;
   }
-  if (unfinished?.status === "in-progress" && !isExpiredInProgress(unfinished)) {
-    const confirmed = await confirmAction({
+  const name = activeTrackObject()?.name ?? activeTrack;
+  if (unfinished?.status === "in-progress") {
+    const tail = "Replacing it deletes its notes, scores and self-review from this browser. This can’t be undone.";
+    const time = formatDuration(remainingMs(unfinished));
+    let text;
+    if (!isTimed(unfinished)) text = `Your untimed ${name} · ${activeLevel} session is still open. ${tail}`;
+    else if (isPaused(unfinished)) text = `Your ${name} · ${activeLevel} session is paused with ${time} left. ${tail}`;
+    else text = `Your ${name} · ${activeLevel} session has ${time} left. ${tail}`;
+    const choice = await confirmAction({
       title: "Replace your unfinished session?",
-      text: "Its notes, scores and self-review will be lost.",
-      accept: "Replace it",
+      text,
+      accept: "Replace session",
+      extra: "Resume session",
+      danger: true,
+      focus: "extra",
     });
-    if (!confirmed) return;
+    if (choice === "extra") {
+      openSession(unfinished);
+      return;
+    }
+    if (choice !== "accept") return;
+  } else if (unfinished?.status === "complete") {
+    // Reading localStorage can itself throw where site storage is blocked, so every touch stays in a try.
+    let safe = false;
+    try {
+      safe = typeof unfinished.id === "string" && hasAttempt(localStorage, unfinished.id);
+      if (!safe) {
+        safe = archiveAttempt(localStorage, unfinished, historyEntry(unfinished, summarize(unfinished))).archived;
+      }
+    } catch {
+      safe = false;
+    }
+    const hasNotes = (unfinished.questions ?? []).some(q =>
+      [q?.notes, q?.selfReview?.strengths, q?.selfReview?.improve].some(value => String(value ?? "").trim()));
+    if (!safe && hasNotes) {
+      const day = localDate(unfinished.finishedAt);
+      const choice = await confirmAction({
+        title: "Replace your saved notes?",
+        text: `The notes from your ${name} · ${activeLevel} session${day ? ` on ${day}` : ""} could not be added to past attempts, so starting again deletes them. Copy or print them first if you want to keep them.`,
+        accept: "Delete notes and start",
+        extra: "View notes",
+        danger: true,
+        focus: "extra",
+      });
+      if (choice === "extra") {
+        showPastAttempt(unfinished, false);
+        return;
+      }
+      if (choice !== "accept") return;
+    }
   }
   const attempt = record.nextAttempt ?? 0;
   const cases = questions(activeTrack, activeLevel);
@@ -341,6 +455,7 @@ async function startNewSession(record) {
     cases,
     attempt,
     now: Date.now(),
+    timed: activeTimed,
   });
   openSession(session);
 }
@@ -349,7 +464,7 @@ function openSession(record) {
   session = record;
   activeTrack = session.track;
   activeLevel = session.level;
-  if (remainingMs(session) <= 0) {
+  if (isTimed(session) && remainingMs(session) <= 0) {
     completeSession(true);
     return;
   }
@@ -360,11 +475,21 @@ function openSession(record) {
     2,
     "0",
   );
+  const timed = isTimed(session);
+  $("#timer-label").textContent = timed ? "Time left" : "Practiced";
+  const pauseButton = $("#pause-button");
+  pauseButton.hidden = !timed;
+  pauseButton.textContent = isPaused(session) ? "Resume clock" : "Pause clock";
+  $("#timer-tape").hidden = !timed;
+  const planNow = $("#plan-now");
+  planNow.hidden = !timed;
+  planNow.textContent = "";
+  $("#timer").classList.remove("urgent");
   showView("session");
   persist();
   renderQuestion();
   $("#question-title").focus({ preventScroll: true });
-  enteredAt = Date.now();
+  enteredAt = isPaused(session) ? null : Date.now();
   lastMilestone = milestoneFor(remainingMs(session));
   updateTimer();
   clearInterval(timerHandle);
@@ -384,25 +509,26 @@ function renderQuestion() {
     `QUESTION ${String(index + 1).padStart(2, "0")}`;
   $("#question-title").textContent = question.title;
   $("#question-prompt").textContent = question.prompt;
-  const strategy = session.track === "engineering-management" && question.title === "Strategy";
-  const strategyFollowUp = session.track === "engineering-management" && question.title === "Strategy follow-up";
-  $("#strategy-examples").hidden = !strategy;
-  const strategyGuide = $("#strategy-guide");
-  strategyGuide.hidden = !(strategy || strategyFollowUp);
-  strategyGuide.open = false;
-  $("#strategy-answer").hidden = !strategy;
-  $("#strategy-follow-up-answer").hidden = !strategyFollowUp;
-  const answer = practiceAnswer(session.track, question.id);
+  const answer = answerFor(session.track, question, session.level);
   const answerGuide = $("#practice-answer-guide");
   answerGuide.open = false;
-  strategyGuide.hidden = true;
   answerGuide.hidden = true;
-  $("#practice-answer-body").replaceChildren();
-  for (const paragraph of answer ?? []) {
+  const answerBody = $("#practice-answer-body");
+  answerBody.replaceChildren();
+  for (const paragraph of answer?.paragraphs ?? []) {
     const text = document.createElement("p");
     text.textContent = paragraph;
-    $("#practice-answer-body").append(text);
+    answerBody.append(text);
   }
+  if (answer?.levelNote) {
+    const note = document.createElement("p");
+    note.className = "answer-level-note";
+    note.textContent = answer.levelNote;
+    answerBody.append(note);
+  }
+  const examples = examplesFor(session.track, question);
+  fillList("#prompt-examples-list", examples);
+  $("#prompt-examples").hidden = examples.length === 0;
   const gate = $("#answer-gate");
   const guide = currentGuide();
   if (guide && question.revealedAt) {
@@ -497,21 +623,24 @@ function renderNoteCount(text) {
 function currentGuide() {
   const question = activeQuestion();
   if (!question || !session) return null;
-  const em = session.track === "engineering-management";
-  if (em && (question.title === "Strategy" || question.title === "Strategy follow-up")) return $("#strategy-guide");
-  return practiceAnswer(session.track, question.id) ? $("#practice-answer-guide") : null;
+  return answerFor(session.track, question, session.level) ? $("#practice-answer-guide") : null;
 }
 
 function updateQuestionHint() {
   const q = activeQuestion();
   if (!q) return;
-  const allowance = q.minutes ?? QUESTION_MINUTES;
+  const allowance = q.minutes > 0 ? q.minutes : QUESTION_MINUTES;
   const ms = liveSpentMs(q.spentMs, enteredAt, Date.now());
-  const used = spentMinutes(ms);
   const hint = $("#question-time-hint");
-  const text = `${allowance} min allowance · ${used} min used`;
+  const text = `About ${allowance} min suggested · ${formatClock(ms)} used`;
   if (hint.textContent !== text) hint.textContent = text;
-  hint.classList.toggle("over", isOverTime(ms, allowance));
+  const over = isOverTime(ms, allowance);
+  hint.classList.toggle("over", over);
+  const bar = $("#question-time-progress");
+  const max = allowance * 60;
+  if (Number(bar.max) !== max) bar.max = max;
+  bar.value = Math.min(max, Math.floor(ms / 1000));
+  bar.classList.toggle("over", over);
 }
 
 function recordTime() {
@@ -534,7 +663,7 @@ function renderScores(question) {
     row.append(legend);
     const clear = document.createElement("button");
     clear.type = "button";
-    clear.className = "score-clear";
+    clear.className = "text-button score-clear";
     clear.textContent = "Clear";
     clear.setAttribute("aria-label", `Clear score for ${c.label}`);
     clear.hidden = ![0, 1, 2].includes(scores[c.id]);
@@ -603,39 +732,87 @@ function goToQuestion(index) {
   animateEntrance($(".question-content"));
 }
 
+function formatHms(totalSeconds) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function setPace(state) {
+  const wrap = $("#timer-wrap");
+  if (wrap.dataset.pace === state) return;
+  wrap.dataset.pace = state;
+  $("#pace-label").textContent = PACE_LABELS[state];
+}
+
 function updateTimer() {
   if (!session) return;
-  const ms = remainingMs(session);
-  const seconds = Math.ceil(ms / 1000);
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
-  $("#timer").textContent =
-    `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  $("#timer").classList.toggle("urgent", ms < 10 * 60_000);
-  $("#timer-progress").value = Math.max(
-    0,
-    Math.min(SESSION_MINUTES, ms / 60_000),
-  );
-  $("#timer-progress").setAttribute("aria-valuetext", `${formatDuration(ms)} left`);
-  const pace = paceFor(ms);
-  const wrap = $("#timer-wrap");
-  if (wrap.dataset.pace !== pace) {
-    wrap.dataset.pace = pace;
-    $("#pace-label").textContent = PACE_LABELS[pace];
+  const now = Date.now();
+  const timer = $("#timer");
+  if (!isTimed(session)) {
+    timer.textContent = formatHms(Math.floor(practicedMs(session, now, enteredAt) / 1000));
+    timer.classList.remove("urgent");
+    setPace("untimed");
+    updateQuestionHint();
+    return;
   }
-  const m = milestoneFor(ms);
-  if (m < lastMilestone) {
-    $("#timer-announcer").textContent = `${m === 1 ? "1 minute" : m + " minutes"} left in the session.`;
-    lastMilestone = m;
+  const ms = remainingMs(session, now);
+  const paused = isPaused(session);
+  const plan = planStatus(session, now);
+  timer.textContent = formatHms(Math.ceil(ms / 1000));
+  timer.classList.toggle("urgent", !paused && ms < 10 * 60_000);
+  const bar = $("#timer-progress");
+  bar.value = Math.max(0, Math.min(SESSION_MINUTES, ms / 60_000));
+  bar.setAttribute("aria-valuetext", `${formatDuration(ms)} left${paused ? ", paused" : ""}`);
+  setPace(paceState(ms, { paused, behind: plan?.behind ?? 0 }));
+  if (plan) {
+    const text = `Planned now: question ${plan.plannedIndex + 1} of ${session.questions.length}`;
+    const planNow = $("#plan-now");
+    if (planNow.textContent !== text) planNow.textContent = text;
+  }
+  if (!paused) {
+    const m = milestoneFor(ms);
+    if (m < lastMilestone) {
+      $("#timer-announcer").textContent = `${m === 1 ? "1 minute" : m + " minutes"} left in the session.`;
+      lastMilestone = m;
+    }
   }
   updateQuestionHint();
-  if (ms === 0) completeSession(true);
+  if (!paused && ms === 0) completeSession(true);
 }
+
+function togglePause() {
+  if (!session || !isTimed(session) || session.status !== "in-progress") return;
+  const now = Date.now();
+  const button = $("#pause-button");
+  if (isPaused(session)) {
+    session = resumeClock(session, now);
+    enteredAt = now;
+    button.textContent = "Pause clock";
+    $("#timer-announcer").textContent = `Clock running. ${formatDuration(remainingMs(session, now))} left.`;
+  } else {
+    recordTime();
+    session = pauseClock(session, now);
+    enteredAt = null;
+    button.textContent = isPaused(session) ? "Resume clock" : "Pause clock";
+    if (isPaused(session)) {
+      $("#timer-announcer").textContent = `Clock paused. ${formatDuration(remainingMs(session, now))} left.`;
+    }
+  }
+  persist();
+  updateTimer();
+  updateQuestionHint();
+}
+
+const SNAPSHOT_FAILED = "This browser is out of storage space, so the notes from this attempt were not added to past attempts. Copy or print the debrief to keep them.";
+const NO_SNAPSHOT = "This session was saved before past attempts existed, so its notes can’t be added there. Copy or print the debrief to keep them.";
+const HISTORY_FAILED = "This attempt could not be saved to past attempts. Copy or print the debrief to keep your notes.";
 
 function completeSession(expired = false) {
   if (!session || session.status === "complete") return;
-  settleConfirm?.(false);
+  settleConfirm?.("cancel");
+  if (isPaused(session)) session = resumeClock(session, Date.now());
   if (!sessionView.hidden) {
     recordTime();
     saveQuestion();
@@ -647,11 +824,44 @@ function completeSession(expired = false) {
   session.expired = expired;
   persist();
   const summary = summarize(session);
-  try { appendHistory(localStorage, historyEntry(session, summary)); } catch {}
+  let status = "";
+  try {
+    if (!archiveAttempt(localStorage, session, historyEntry(session, summary)).archived) {
+      status = typeof session.id === "string" ? SNAPSHOT_FAILED : NO_SNAPSHOT;
+    }
+  } catch {
+    status = HISTORY_FAILED;
+  }
   enteredAt = null;
-  $("#finish-summary").textContent = expired
-    ? "Your two hours are up. Take a breath, then carry one useful insight into your next practice."
-    : "You made time to think carefully and work through the hard parts. Let that count.";
+  renderFinish(session, summary, "live", { status });
+}
+
+function trackNameFor(slug) {
+  return tracks.find(t => t.slug === slug)?.name ?? slug;
+}
+
+function renderFinish(shown, summary, mode, { status = "", fromHistory = false } = {}) {
+  lastShown = { track: shown.track, level: shown.level };
+  finishView.dataset.mode = mode;
+  const title = $("#finish-title");
+  title.replaceChildren(
+    document.createTextNode(mode === "live" ? "Session" : "Past"),
+    document.createElement("br"),
+  );
+  const em = document.createElement("em");
+  em.textContent = mode === "live" ? "complete." : "attempt.";
+  title.append(em);
+  if (mode === "live") {
+    $("#finish-summary").textContent = shown.expired === true
+      ? "Your two hours are up. Take a breath, then carry one useful insight into your next practice."
+      : "You made time to think carefully and work through the hard parts. Let that count.";
+  } else {
+    const day = localDate(shown.finishedAt);
+    $("#finish-summary").textContent =
+      `${trackNameFor(shown.track)} · ${shown.level} · session ${(Number(shown.attempt) || 0) + 1}`
+      + (day ? ` · ${day}` : "")
+      + (shown.expired === true ? " · time ran out" : "");
+  }
   $("#finish-stats").replaceChildren();
   [
     [`${summary.reviewed}/${summary.total}`, "Prompts reviewed"],
@@ -668,8 +878,24 @@ function completeSession(expired = false) {
     stat.append(number, caption);
     $("#finish-stats").append(stat);
   });
-  renderDebrief(summary);
+  const archiveStatus = $("#archive-status");
+  const shownStatus = mode === "live" ? status : "";
+  // A live region that is hidden when its text changes is not announced, so the
+  // text is filled in after the view is shown and the heading also points to it.
+  archiveStatus.textContent = "";
+  title.removeAttribute("aria-describedby");
+  renderDebrief(shown, summary);
+  $("#new-session").hidden = mode !== "live";
+  $("#finish-history").hidden = mode !== "live";
+  $("#finish-back-history").hidden = !(mode === "past" && fromHistory);
+  $("#print-debrief").hidden = typeof window.print !== "function";
   showView("finish");
+  if (shownStatus) {
+    title.setAttribute("aria-describedby", "archive-status");
+    setTimeout(() => {
+      if (finishView.dataset.mode === mode && !finishView.hidden) archiveStatus.textContent = shownStatus;
+    }, 0);
+  }
 }
 
 function span(className, text) {
@@ -679,7 +905,13 @@ function span(className, text) {
   return el;
 }
 
-function renderDebrief(summary) {
+function flagChip(flag, text) {
+  const chip = span("dq-flag", text);
+  chip.dataset.flag = flag;
+  return chip;
+}
+
+function renderDebrief(shown, summary) {
   fillList("#debrief-focus", summary.focus);
   const scored = summary.criteria.filter(c => c.scored > 0);
   $("#debrief-criteria-empty").hidden = scored.length > 0;
@@ -711,11 +943,7 @@ function renderDebrief(summary) {
     li.className = "debrief-question";
     const words = item.notesWords === 1 ? "word" : "words";
     const flags = span("dq-flags", "");
-    const add = (flag, text) => {
-      const f = span("dq-flag", text);
-      f.dataset.flag = flag;
-      flags.append(f);
-    };
+    const add = (flag, text) => flags.append(flagChip(flag, text));
     if (item.reviewed) add("reviewed", "Reviewed");
     if (item.confidence === "stuck") add("stuck", "Stuck");
     if (item.revealedBeforeNotes) add("peeked", "Answer seen first");
@@ -727,12 +955,135 @@ function renderDebrief(summary) {
       span("dq-meta", `${item.kind} · ${item.spentMin} of ${item.allowance} min · ${item.notesWords} ${words}`),
       flags,
     );
+    const source = shown.questions?.[item.index];
+    const entries = [
+      ["Notes", source?.notes],
+      ["Went well", source?.selfReview?.strengths],
+      ["Improve", source?.selfReview?.improve],
+    ]
+      .map(([label, value]) => [label, String(value ?? "").trim()])
+      .filter(([, value]) => value);
+    if (entries.length) {
+      const notes = document.createElement("div");
+      notes.className = "dq-notes";
+      for (const [label, value] of entries) {
+        const heading = document.createElement("p");
+        heading.className = "dq-note-label";
+        heading.textContent = label;
+        const body = document.createElement("p");
+        body.className = "dq-note-text";
+        body.textContent = value;
+        notes.append(heading, body);
+      }
+      li.append(notes);
+    }
     list.append(li);
   }
   const area = $("#debrief-text");
-  area.value = toMarkdown(session, summary, activeTrackObject()?.name);
+  area.value = toMarkdown(shown, summary, tracks.find(t => t.slug === shown.track)?.name);
   area.hidden = true;
   $("#copy-status").textContent = "";
+}
+
+function showPastAttempt(shown, fromHistory) {
+  renderFinish(shown, summarize(shown), "past", { fromHistory });
+}
+
+function ariaDate(day) {
+  return day ? ` from ${day}` : "";
+}
+
+function showHistory(track, level, statusText = "", focusTarget = null) {
+  let history = [];
+  try { history = readHistory(localStorage); } catch {}
+  const attempts = listAttempts(history, track, level);
+  lastShown = { track, level };
+  $("#history-context").textContent = `${trackNameFor(track)} · ${level}`;
+  $("#history-cap").textContent =
+    `History keeps the latest ${HISTORY_LIMIT} attempts for each track and level, with full notes for the latest ${ARCHIVE_LIMIT}.`;
+  $("#history-status").textContent = statusText;
+  $("#history-empty").hidden = attempts.length > 0;
+  const list = $("#history-list");
+  list.hidden = attempts.length === 0;
+  list.replaceChildren();
+  for (const entry of attempts) {
+    const info = attemptSummary(entry);
+    const li = document.createElement("li");
+    li.className = "history-item";
+    if (typeof info.id === "string") li.dataset.id = info.id;
+    const main = document.createElement("div");
+    main.className = "history-main";
+    const heading = document.createElement("strong");
+    heading.className = "history-date";
+    heading.textContent = info.heading;
+    const meta = span("history-meta", info.meta);
+    const flags = span("history-flags", "");
+    if (info.expired) flags.append(flagChip("expired", "Time ran out"));
+    if (!info.archived) flags.append(flagChip("summary", "Summary only"));
+    main.append(heading, meta, flags);
+    const actions = document.createElement("div");
+    actions.className = "history-actions";
+    const noun = info.label.toLowerCase();
+    if (info.archived && typeof info.id === "string") {
+      const view = document.createElement("button");
+      view.type = "button";
+      view.className = "button button-quiet history-view-button";
+      view.textContent = "View";
+      view.setAttribute("aria-label", `View ${noun}${ariaDate(info.date)}`);
+      view.addEventListener("click", () => {
+        const found = readAttempt(localStorage, info.id);
+        if (found) showPastAttempt(found, true);
+        else $("#history-status").textContent = "The notes for this attempt are no longer stored in this browser.";
+      });
+      actions.append(view);
+    }
+    if (typeof info.id === "string") {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "text-button history-delete";
+      remove.textContent = "Delete";
+      remove.setAttribute("aria-label", `Delete ${noun}${ariaDate(info.date)}`);
+      remove.addEventListener("click", () => deleteFromHistory(track, level, info));
+      actions.append(remove);
+    }
+    li.append(main, actions);
+    list.append(li);
+  }
+  showView("history");
+  const target = typeof focusTarget === "function" ? focusTarget(list) : null;
+  if (target && typeof target.focus === "function") target.focus();
+}
+
+async function deleteFromHistory(track, level, info) {
+  const label = info.label + (info.date ? ` from ${info.date}` : "");
+  const choice = await confirmAction({
+    title: "Delete this attempt?",
+    text: info.archived
+      ? `${label} and its notes, scores and debrief will be removed from this browser. This can’t be undone.`
+      : `${label} will be removed from past attempts and from your recent results. This can’t be undone.`,
+    accept: "Delete attempt",
+    cancel: "Cancel",
+    danger: true,
+  });
+  if (choice !== "accept") return;
+  const ids = [...$("#history-list").children].map(li => li.dataset.id);
+  const at = ids.indexOf(info.id);
+  const neighbour = ids[at + 1] ?? ids[at - 1];
+  let status = "Attempt deleted.";
+  try {
+    deleteAttempt(localStorage, info.id);
+  } catch {
+    status = "This attempt could not be deleted. Try again.";
+  }
+  const key = recordKey(track, level);
+  const held = memoryRecords.get(key);
+  if (held?.session?.id === info.id) memoryRecords.set(key, { nextAttempt: held.session.attempt + 1 });
+  showHistory(track, level, status, rows => {
+    const row = neighbour === undefined
+      ? null
+      : [...rows.children].find(li => li.dataset.id === neighbour);
+    return row?.querySelector("button") ?? $("#history-title");
+  });
 }
 
 function goHome() {
@@ -766,11 +1117,17 @@ $("#next-button").addEventListener("click", () =>
 $("#finish-early").addEventListener("click", requestFinish);
 
 async function requestFinish() {
-  if (await confirmAction({
-    title: "Finish the interview now?",
-    text: "The timer stops and this session is marked complete. Your notes stay in the debrief.",
+  if (!session) return;
+  const text = isTimed(session)
+    ? `${formatDuration(remainingMs(session))} left on the clock. Finishing stops the timer and marks this session complete, so you can’t resume it. Your notes stay in past attempts.`
+    : "Finishing marks this untimed session complete, so you can’t resume it. Your notes stay in past attempts.";
+  const choice = await confirmAction({
+    title: "Finish the session now?",
+    text,
     accept: "Finish and debrief",
-  })) completeSession(false);
+    cancel: "Keep going",
+  });
+  if (choice === "accept") completeSession(false);
 }
 
 function pauseTiming() {
@@ -782,10 +1139,18 @@ function pauseTiming() {
 
 document.addEventListener("visibilitychange", () => {
   if (!session || sessionView.hidden) return;
-  if (document.visibilityState === "hidden") pauseTiming();
-  else enteredAt = Date.now();
+  if (document.visibilityState === "hidden") {
+    if (isTimed(session) && !isPaused(session)) {
+      recordTime();
+      persist();
+    } else pauseTiming();
+  } else if (enteredAt === null && !isPaused(session)) enteredAt = Date.now();
 });
 window.addEventListener("pagehide", pauseTiming);
+window.addEventListener("pageshow", () => {
+  if (!session || sessionView.hidden || isPaused(session)) return;
+  if (enteredAt === null) enteredAt = Date.now();
+});
 
 $("#reveal-answer").addEventListener("click", () => {
   const q = activeQuestion();
@@ -835,6 +1200,20 @@ $("#reviewed-check").addEventListener("input", () => {
   current.setAttribute("aria-label", `Question ${session.currentIndex + 1}: ${question.title}${question.reviewed ? ", reviewed" : ""}`);
 });
 $("#return-home").addEventListener("click", goHome);
+$("#pause-button").addEventListener("click", togglePause);
+$("#history-button").addEventListener("click", () => showHistory(activeTrack, activeLevel));
+$("#finish-history").addEventListener("click", () => {
+  const pair = session ?? lastShown ?? { track: activeTrack, level: activeLevel };
+  showHistory(pair.track, pair.level);
+});
+$("#finish-back-history").addEventListener("click", () => {
+  const pair = lastShown ?? { track: activeTrack, level: activeLevel };
+  showHistory(pair.track, pair.level);
+});
+$("#history-back").addEventListener("click", goHome);
+$("#print-debrief").addEventListener("click", () => {
+  if (typeof window.print === "function") window.print();
+});
 $("#new-session").addEventListener("click", () => {
   goHome();
   editSession();
@@ -847,5 +1226,11 @@ $("#help-done").addEventListener("click", () => closeDialog(helpDialog));
 helpDialog.addEventListener("click", (event) => {
   if (event.target === helpDialog) closeDialog(helpDialog);
 });
+
+for (const t of tracks) {
+  for (const l of levels) {
+    try { ensureArchived(localStorage, recordKey(t.slug, l), s => historyEntry(s, summarize(s))); } catch {}
+  }
+}
 
 renderSelectors();

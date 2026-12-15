@@ -50,6 +50,7 @@
           </div>
           <div class="setup-panel">
             <h2>Choose your focus</h2>
+            <div id="resume-callout" class="resume-callout" hidden></div>
             <span class="field-label" id="track-label">Practice track</span>
             <div
               id="track-grid"
@@ -66,15 +67,27 @@
               class="level-picker"
               role="radiogroup"
               aria-label="Experience level"
+              aria-describedby="level-description"
+            ></div>
+            <p id="level-description" class="level-description"></p>
+            <div class="level-head">
+              <span class="field-label" id="clock-label">Clock</span>
+              <span class="level-hint" id="clock-hint">Timed matches the real interview</span>
+            </div>
+            <div
+              id="clock-picker"
+              class="level-picker clock-picker"
+              role="radiogroup"
+              aria-labelledby="clock-label"
+              aria-describedby="clock-hint"
             ></div>
             <div class="setup-footer">
               <p id="track-description" class="track-description"></p>
-              <button id="start-button" class="button button-primary">
+              <button id="start-button" type="button" class="button button-primary">
                 Begin session
               </button>
             </div>
             <p id="editor-message" role="status"></p>
-            <div id="resume-callout" class="resume-callout" hidden></div>
           </div>
           <aside id="prep-brief" class="prep-brief" aria-labelledby="brief-title">
             <p class="eyebrow">Prep sheet</p>
@@ -96,6 +109,7 @@
               </section>
             </div>
             <p id="brief-history" class="brief-history" hidden></p>
+            <button id="history-button" type="button" class="text-button history-button" hidden>Past attempts</button>
           </aside>
         </section>
 
@@ -113,18 +127,23 @@
             <div id="timer-wrap" class="timer-wrap" data-pace="steady">
               <span class="pace-lamp" aria-hidden="true"></span>
               <span id="pace-label" class="pace-label">On pace</span>
-              <span class="timer-label">Time left</span>
+              <span id="timer-label" class="timer-label">Time left</span>
               <strong id="timer" aria-live="off">02:00:00</strong>
+              <button id="pause-button" type="button" class="button button-quiet button-compact">Pause clock</button>
             </div>
           </div>
           <p id="timer-announcer" class="sr-only" role="status"></p>
-          <progress
-            id="timer-progress"
-            class="timer-progress"
-            max="120"
-            value="120"
-            aria-label="Session time remaining"
-          ></progress>
+          <div id="timer-tape" class="timer-tape">
+            <progress
+              id="timer-progress"
+              class="timer-progress"
+              max="120"
+              value="120"
+              aria-label="Session time remaining"
+            ></progress>
+            <span class="tape-mark" aria-hidden="true"></span>
+          </div>
+          <p id="plan-now" class="plan-now"></p>
           <div class="workspace">
             <aside class="question-rail" aria-label="Session questions">
               <div class="rail-heading">
@@ -151,36 +170,14 @@
                 </div>
                 <h1 id="question-title" tabindex="-1" aria-describedby="question-number question-category"></h1>
                 <div id="question-prompt" class="question-prompt"></div>
-                <aside id="strategy-examples" class="prompt-examples" aria-labelledby="strategy-examples-title" hidden>
-                  <h2 id="strategy-examples-title">Example scenarios</h2>
-                  <ul>
-                    <li>A cluster migration would simplify operations, but the team also has a security remediation deadline.</li>
-                    <li>An internal developer portal could speed up onboarding, but teams disagree on which workflows to standardize.</li>
-                    <li>A second region could improve recovery, but the team has yet to measure restore time in the current region.</li>
-                  </ul>
+                <aside id="prompt-examples" class="prompt-examples" aria-labelledby="prompt-examples-title" hidden>
+                  <h2 id="prompt-examples-title">Example scenarios</h2>
+                  <ul id="prompt-examples-list"></ul>
                 </aside>
                 <div id="answer-gate" class="answer-gate" hidden>
                   <p id="answer-gate-text" role="status">A model answer is available. Try the prompt first, then compare.</p>
                   <button id="reveal-answer" type="button" class="button button-quiet">Show model answer</button>
                 </div>
-                <details id="strategy-guide" class="rubric-card answer-guide" hidden>
-                  <summary>
-                    <strong>Strategy answer guide</strong>
-                    <span class="expand-icon" aria-hidden="true"></span>
-                  </summary>
-                  <div class="rubric-content">
-                    <article id="strategy-answer">
-                      <h2>Model answer</h2>
-                      <p>“Our platform team proposed moving several internal services to a shared Kubernetes cluster. The design would reduce maintenance, but the same two engineers owned a time-sensitive access-control remediation. I compared the expected on-call savings with the migration effort, the remediation deadline, and the risk of splitting the team’s attention.”</p>
-                      <p>“I deferred the migration, agreed to fund a small pilot after remediation, and wrote down the evidence we’d need to proceed. The remediation closed on time. The pilot then gave us actual upgrade and rollback timings before we committed the other teams.”</p>
-                    </article>
-                    <article id="strategy-follow-up-answer">
-                      <h2>Model follow-up answer</h2>
-                      <p>“I’d revisit it if the current clusters consumed more than one engineer-day a week of recurring maintenance for a month, or if an upcoming support deadline put them at risk. Before committing, I’d ask the pilot owner to demonstrate a successful rollback and confirm that the migration would fit the team’s capacity.”</p>
-                    </article>
-                    <p>Use this structure with your own experience. State the benefit, the competing priority, your decision, the outcome, and what would reopen it.</p>
-                  </div>
-                </details>
                 <details id="practice-answer-guide" class="rubric-card answer-guide" hidden>
                   <summary>
                     <strong>Model answer</strong>
@@ -251,17 +248,19 @@
             <div class="question-controls">
               <button id="previous-button" class="button button-quiet">Previous</button>
               <div class="control-right">
-                <span id="question-time-hint">20 min allowance</span>
+                <span id="question-time-hint">About 20 min suggested</span>
+                <progress id="question-time-progress" class="question-time-progress" max="1200" value="0" aria-hidden="true"></progress>
                 <button id="next-button" class="button button-primary">Next prompt</button>
               </div>
             </div>
           </div>
         </section>
-        <section id="finish-view" class="finish-view" hidden>
+        <section id="finish-view" class="finish-view" data-mode="live" hidden>
           <div class="finish-card">
-            <h1 tabindex="-1">Session<br /><em>complete.</em></h1>
+            <h1 id="finish-title" tabindex="-1">Session<br /><em>complete.</em></h1>
             <p id="finish-summary" class="finish-summary"></p>
             <div class="finish-stats" id="finish-stats"></div>
+            <p id="archive-status" class="archive-status" role="status"></p>
             <section id="debrief" class="debrief" aria-labelledby="debrief-title">
               <h2 id="debrief-title">Debrief</h2>
               <h3>Work on next</h3>
@@ -273,18 +272,34 @@
               <ol id="debrief-questions" class="debrief-questions"></ol>
               <div class="debrief-export">
                 <button id="copy-debrief" type="button" class="button button-quiet">Copy debrief as Markdown</button>
+                <button id="print-debrief" type="button" class="button button-quiet" hidden>Print debrief</button>
                 <span id="copy-status" role="status"></span>
                 <label class="sr-only" for="debrief-text">Debrief in Markdown</label>
                 <textarea id="debrief-text" class="debrief-text" readonly hidden></textarea>
               </div>
             </section>
             <div class="finish-actions">
-              <button id="return-home" class="button button-quiet">Back to studio</button>
-              <button id="new-session" class="button button-primary">Practice again</button>
+              <button id="return-home" type="button" class="button button-quiet">Back to studio</button>
+              <button id="finish-back-history" type="button" class="button button-quiet" hidden>Back to past attempts</button>
+              <button id="finish-history" type="button" class="button button-quiet">Past attempts</button>
+              <button id="new-session" type="button" class="button button-primary">Practice again</button>
             </div>
             <p class="privacy-note">
               Your notes, scores and history stay in this browser, on this device.
             </p>
+          </div>
+        </section>
+        <section id="history-view" class="history-view" hidden>
+          <div class="finish-card history-card">
+            <h1 id="history-title" tabindex="-1">Past attempts</h1>
+            <p id="history-context" class="history-context"></p>
+            <p id="history-status" class="history-status" role="status"></p>
+            <ol id="history-list" class="history-list"></ol>
+            <p id="history-empty" class="debrief-empty" hidden>No finished attempts yet at this level. Finish a session and it will appear here.</p>
+            <p id="history-cap" class="history-cap"></p>
+            <div class="finish-actions">
+              <button id="history-back" type="button" class="button button-quiet">Back to studio</button>
+            </div>
           </div>
         </section>
       </main>
@@ -302,7 +317,7 @@
           Spend 40 minutes on four opening questions and their follow-ups, then 80 minutes on four practical cases. Read the prep sheet first, try each prompt before opening any model answer, then score yourself against the interviewer’s criteria.
         </p>
         <p>
-          Notes, scores and session history are saved only in this browser. There are no accounts, analytics or backend, so your notes are never uploaded.
+          The session clock keeps running if you switch tabs or open the overview. Use Pause clock for a break, or choose Untimed before you begin. Notes, scores and past attempts are saved only in this browser. There are no accounts, analytics or backend, so your notes are never uploaded.
         </p>
         <button id="help-done" class="button button-primary">Got it</button>
       </div>
@@ -312,7 +327,8 @@
         <h2 id="confirm-title"></h2>
         <p id="confirm-text"></p>
         <div class="dialog-actions">
-          <button id="confirm-cancel" type="button" class="button button-quiet">Keep going</button>
+          <button id="confirm-cancel" type="button" class="button button-quiet">Cancel</button>
+          <button id="confirm-extra" type="button" class="button button-quiet" hidden></button>
           <button id="confirm-accept" type="button" class="button button-primary">Confirm</button>
         </div>
       </div>
