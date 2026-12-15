@@ -1,0 +1,296 @@
+"""End-to-end checks of the practice studio across engines, viewports and colour schemes."""
+
+from __future__ import annotations
+
+import os
+import re
+from typing import TYPE_CHECKING
+
+import pytest
+from conftest import SCREENSHOT_DIR, VIEWPORTS
+
+if os.environ.get("REQUIRE_BROWSER") != "1":
+    # Locally the tests skip with a reason when Playwright is missing; CI sets
+    # REQUIRE_BROWSER=1 so a missing dependency fails the run.
+    pytest.importorskip("playwright.sync_api", reason="playwright is not installed")
+from playwright.sync_api import expect  # noqa: E402
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
+
+    from conftest import NewPage
+
+APP_TITLE_SUFFIX = "Amazing Interview Prep"
+
+NO_HORIZONTAL_SCROLL = """
+document.documentElement.scrollWidth <= document.documentElement.clientWidth
+"""
+
+FIELD_IS_READABLE = """
+(el) => parseFloat(getComputedStyle(el).fontSize) >= 16
+"""
+
+FOCUS_OUTLINE_IS_VISIBLE = """
+(el) => {
+  el.focus();
+  const style = getComputedStyle(el);
+  return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
+}
+"""
+
+STORED_NOTE = """
+([key, note]) => (window.localStorage.getItem(key) || '').includes(note)
+"""
+
+BLOCK_STORAGE = """
+Storage.prototype.setItem = function () {
+  throw new DOMException("blocked", "QuotaExceededError");
+};
+"""
+
+NO_WEB_LOCKS = """
+Object.defineProperty(Navigator.prototype, "locks", { get: () => undefined, configurable: true });
+"""
+
+FIELDS = ("#notes-input", "#strengths-input", "#improve-input", "#confidence-select")
+
+
+def shot(page: Page, engine: str, viewport: str, scheme: str, step: str) -> None:
+    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    path = SCREENSHOT_DIR / f"{engine}-{viewport}-{scheme}-{step}.png"
+    page.screenshot(path=str(path), full_page=True)
+
+
+def choose(page: Page, slug: str, level: str, clock: str = "timed") -> None:
+    page.locator(f'#track-grid [data-slug="{slug}"]').click()
+    page.locator("#level-picker .level-option", has_text=re.compile(rf"^\s*{re.escape(level)}\s*$")).click()
+    page.locator(f'#clock-picker [data-clock="{clock}"]').click()
+
+
+def begin(page: Page, slug: str, level: str, clock: str = "timed") -> None:
+    """Choose a track, level and clock, start, and accept a replace prompt if one appears."""
+    choose(page, slug, level, clock)
+    page.click("#start-button")
+    page.locator("#session-view:not([hidden]), #confirm-dialog[open]").first.wait_for(state="visible")
+    if page.locator("#confirm-dialog[open]").count():
+        page.click("#confirm-accept")
+    expect(page.locator("#session-view")).to_be_visible()
+
+
+def open_welcome(page: Page, site_url: str) -> None:
+    page.goto(site_url + "/")
+    expect(page.locator("#welcome-view")).to_be_visible()
+
+
+def wait_for_stored_note(page: Page, slug: str, level: str, note: str) -> None:
+    page.wait_for_function(STORED_NOTE, arg=[f"interview:session:{slug}:{level}", note])
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("viewport", VIEWPORTS, ids=[name for name, _, _ in VIEWPORTS])
+def test_welcome_and_session_layout(
+    new_page: NewPage, site_url: str, engine: str, viewport: tuple[str, int, int], scheme: str
+) -> None:
+    name, width, height = viewport
+    if engine == "webkit" and name not in {"phone", "desktop"}:
+        pytest.skip("WebKit runs the phone and desktop viewports only")
+    page = new_page(viewport=(width, height), color_scheme=scheme)
+    open_welcome(page, site_url)
+    if width == 320:
+        assert page.evaluate(NO_HORIZONTAL_SCROLL), "welcome view scrolls sideways at 320px"
+    shot(page, engine, name, scheme, "welcome")
+
+    choose(page, "coding", "Senior")
+    page.click("#start-button")
+    expect(page.locator("#session-view")).to_be_visible()
+
+    expect(page.locator("#back-button")).to_have_text("Leave session")
+    expect(page.locator("#leave-hint")).to_have_text("Clock keeps running")
+    assert page.locator("#rubric-details").get_attribute("open") is None, "scorecard starts open"
+    expect(page.locator("#reviewed-check")).to_be_visible()
+
+    page.fill("#notes-input", "Layout check note")
+    page.click("#rubric-details > summary")
+    for selector in FIELDS:
+        field = page.locator(selector)
+        assert field.evaluate(FIELD_IS_READABLE), f"{selector} font size is under 16px"
+        assert field.evaluate(FOCUS_OUTLINE_IS_VISIBLE), f"{selector} has no visible focus outline"
+    if width == 320:
+        assert page.evaluate(NO_HORIZONTAL_SCROLL), "session view scrolls sideways at 320px"
+    shot(page, engine, name, scheme, "session")
+
+
+def test_notes_survive_reload_and_last_focus_is_remembered(
+    new_page: NewPage, site_url: str, engine: str
+) -> None:
+    page = new_page()
+    open_welcome(page, site_url)
+    begin(page, "coding", "Senior")
+    note = "Remember this note"
+    page.fill("#notes-input", note)
+    wait_for_stored_note(page, "coding", "Senior", note)
+
+    page.reload()
+    expect(page.locator("#welcome-view")).to_be_visible()
+    expect(page.locator('#track-grid [data-slug="coding"]')).to_have_attribute("aria-checked", "true")
+    expect(
+        page.locator("#level-picker .level-option", has_text=re.compile(r"^\s*Senior\s*$"))
+    ).to_have_attribute("aria-checked", "true")
+    last = page.evaluate("window.localStorage.getItem('interview:last')")
+    assert last is not None, "last active choice was not stored"
+    assert '"coding"' in last and '"Senior"' in last, f"unexpected last active value: {last}"
+    shot(page, engine, "desktop", "light", "after-reload")
+
+    page.locator('#resume-callout [data-key="coding:Senior"]').click()
+    expect(page.locator("#session-view")).to_be_visible()
+    expect(page.locator("#notes-input")).to_have_value(note)
+
+
+def test_pause_and_untimed(new_page: NewPage, site_url: str, engine: str) -> None:
+    page = new_page()
+    open_welcome(page, site_url)
+    begin(page, "coding", "Mid-level")
+
+    page.click("#pause-button")
+    expect(page.locator("#pause-button")).to_have_text("Resume clock")
+    expect(page.locator("#leave-hint")).to_have_text("Clock paused")
+    shot(page, engine, "desktop", "light", "paused")
+    page.click("#pause-button")
+    expect(page.locator("#pause-button")).to_have_text("Pause clock")
+
+    page.click("#back-button")
+    expect(page.locator("#welcome-view")).to_be_visible()
+    begin(page, "sql", "Mid-level", clock="untimed")
+
+    expect(page.locator("#timer-label")).to_have_text("Practiced")
+    expect(page.locator("#pause-button")).to_be_hidden()
+    expect(page.locator("#leave-hint")).to_have_text("Practice time stops")
+    expect(page).to_have_title(f"Untimed session · {APP_TITLE_SUFFIX}")
+    shot(page, engine, "desktop", "light", "untimed")
+
+
+def test_dialogs_and_past_attempts(new_page: NewPage, site_url: str, engine: str) -> None:
+    page = new_page()
+    open_welcome(page, site_url)
+    begin(page, "coding", "Senior")
+
+    page.click("#back-button")
+    expect(page.locator("#welcome-view")).to_be_visible()
+    choose(page, "coding", "Senior")
+    page.click("#start-button")
+    expect(page.locator("#confirm-dialog")).to_have_attribute("open", "")
+    expect(page.locator("#confirm-extra")).to_have_text("Resume session")
+    shot(page, engine, "desktop", "light", "replace-dialog")
+    page.click("#confirm-extra")
+    expect(page.locator("#session-view")).to_be_visible()
+
+    page.click("#finish-early")
+    expect(page.locator("#confirm-dialog")).to_have_attribute("open", "")
+    page.click("#confirm-accept")
+    expect(page.locator("#finish-view")).to_have_attribute("data-mode", "live")
+    expect(page).to_have_title(f"Session complete · {APP_TITLE_SUFFIX}")
+    shot(page, engine, "desktop", "light", "finish")
+
+    page.click("#finish-history")
+    expect(page.locator("#history-view")).to_be_visible()
+    expect(page.locator("#history-list li.history-item")).to_have_count(1)
+    page.locator(".history-view-button").first.click()
+    expect(page.locator("#finish-view")).to_have_attribute("data-mode", "past")
+
+    page.click("#finish-back-history")
+    expect(page.locator("#history-view")).to_be_visible()
+    page.locator(".history-delete").first.click()
+    page.click("#confirm-accept")
+    expect(page.locator("#history-empty")).to_be_visible()
+    shot(page, engine, "desktop", "light", "history-empty")
+
+    page.click("#history-back")
+    expect(page.locator("#welcome-view")).to_be_visible()
+    begin(page, "coding", "Senior")
+    page.click("#back-button")
+    expect(page.locator("#welcome-view")).to_be_visible()
+    page.click("#start-button")
+    expect(page.locator("#confirm-dialog")).to_have_attribute("open", "")
+    page.keyboard.press("Escape")
+    expect(page.locator("#confirm-dialog")).not_to_have_attribute("open", "")
+    expect(page.locator("#welcome-view")).to_be_visible()
+    expect(page.locator("#start-button")).to_be_focused()
+
+
+def test_time_warnings_and_time_up(new_page: NewPage, site_url: str, engine: str) -> None:
+    page = new_page(install_clock=True)
+    open_welcome(page, site_url)
+    begin(page, "coding", "Mid-level")
+
+    page.clock.fast_forward("01:31:00")
+    expect(page.locator("#time-warning")).to_contain_text("Less than 30 minutes left.")
+    shot(page, engine, "desktop", "light", "warning-30")
+
+    page.clock.fast_forward("00:19:30")
+    expect(page.locator("#time-warning")).to_contain_text("Less than 10 minutes left")
+    expect(page).to_have_title(re.compile(rf"^\d+ min left · {APP_TITLE_SUFFIX}$"))
+
+    page.clock.fast_forward("00:10:00")
+    expect(page.locator("#time-up")).to_be_visible()
+    expect(page.locator("#time-up-title")).to_be_focused()
+    assert page.evaluate("document.querySelector('#notes-input').readOnly") is True
+    expect(page.locator("#pause-button")).to_be_disabled()
+    expect(page.locator("#leave-hint")).to_have_text("Time is up")
+    expect(page).to_have_title(f"Time is up · {APP_TITLE_SUFFIX}")
+    shot(page, engine, "desktop", "light", "time-up")
+
+    page.click("#time-up-continue")
+    expect(page.locator("#finish-view")).to_have_attribute("data-mode", "live")
+
+
+def test_storage_blocked_keeps_notes_downloadable(
+    new_page: NewPage, site_url: str, engine: str
+) -> None:
+    page = new_page(init_scripts=[BLOCK_STORAGE])
+    open_welcome(page, site_url)
+    begin(page, "coding", "Senior")
+
+    page.fill("#notes-input", "Unsaved note")
+    state = page.locator("#save-state")
+    expect(state).to_have_attribute("data-tone", "error")
+    expect(state).to_contain_text(re.compile(r"^Not saved on this device"))
+    shot(page, engine, "desktop", "light", "storage-blocked")
+
+    if engine != "chromium":
+        pytest.skip("Download events are asserted on Chromium only; WebKit may not emit them")
+    with page.expect_download() as download:
+        page.click("#download-notes")
+    name = download.value.suggested_filename
+    assert re.match(r"^interview-notes-coding-[a-z-]+-\d{4}-\d{2}-\d{2}\.md$", name), name
+
+
+def test_without_web_locks_saves(new_page: NewPage, site_url: str, engine: str) -> None:
+    page = new_page(init_scripts=[NO_WEB_LOCKS])
+    open_welcome(page, site_url)
+    begin(page, "coding", "Senior")
+
+    note = "Saved without locks"
+    page.fill("#notes-input", note)
+    expect(page.locator("#save-state")).to_have_text("Saved on this device")
+    wait_for_stored_note(page, "coding", "Senior", note)
+
+    page.reload()
+    expect(page.locator("#welcome-view")).to_be_visible()
+    page.locator('#resume-callout [data-key="coding:Senior"]').click()
+    expect(page.locator("#session-view")).to_be_visible()
+    expect(page.locator("#notes-input")).to_have_value(note)
+
+
+def test_forced_colors(new_page: NewPage, site_url: str, engine: str) -> None:
+    if engine != "chromium":
+        pytest.skip("Forced-colors emulation is exercised on Chromium only")
+    page = new_page(forced_colors="active", install_clock=True)
+    open_welcome(page, site_url)
+    begin(page, "coding", "Mid-level")
+    shot(page, engine, "desktop", "forced-colors", "session")
+
+    page.clock.fast_forward("02:01:00")
+    expect(page.locator("#time-up")).to_be_visible()
+    style = page.locator("#time-up").evaluate("(el) => getComputedStyle(el).borderTopStyle")
+    assert style != "none", "time-up panel has no visible border in forced colors"
+    shot(page, engine, "desktop", "forced-colors", "time-up")
