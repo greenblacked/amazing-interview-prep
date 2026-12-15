@@ -18,6 +18,13 @@ import {
   practicedMs,
   SESSION_MINUTES,
   QUESTION_MINUTES,
+  APP_TITLE,
+  WARNING_MINUTES,
+  warningThreshold,
+  warningText,
+  documentTitle,
+  leaveHint,
+  notesFileName,
 } from "../public/session.mjs";
 
 const cases = Array.from({ length: 12 }, (_, index) => ({
@@ -363,4 +370,65 @@ test("discussion prompts take the bank round id and follow-ups share its round i
   }
   assert.equal(new Set(s.questions.map(q => q.id)).size, 12);
   assert.ok(s.questions.filter(q => q.kind === "Practical").every(q => !("roundId" in q)));
+});
+
+const TITLE_SUFFIX = " · Amazing Interview Prep";
+
+test("warningThreshold picks the smallest covering threshold", () => {
+  assert.equal(warningThreshold(31 * MIN), null);
+  assert.equal(warningThreshold(30 * MIN), 30);
+  assert.equal(warningThreshold(30 * MIN + 1), null);
+  assert.equal(warningThreshold(30 * MIN - 1000), 30);
+  assert.equal(warningThreshold(10 * MIN), 10);
+  assert.equal(warningThreshold(10 * MIN + 1), 30);
+  assert.equal(warningThreshold(5 * MIN), 5);
+  assert.equal(warningThreshold(60_000), 1);
+  assert.equal(warningThreshold(1), 1);
+  for (const bad of [0, -5, NaN, Infinity]) assert.equal(warningThreshold(bad), null);
+});
+
+test("warningText gives the exact sentences", () => {
+  assert.equal(warningText(30), "Less than 30 minutes left.");
+  assert.equal(warningText(10), "Less than 10 minutes left. Start wrapping up your current answer.");
+  assert.equal(warningText(5), "Less than 5 minutes left.");
+  assert.equal(warningText(1), "Less than 1 minute left. Finish your current thought.");
+  assert.equal(warningText(null), "");
+  assert.equal(warningText(7), "");
+});
+
+test("WARNING_MINUTES is frozen", () => {
+  assert.ok(Object.isFrozen(WARNING_MINUTES));
+  assert.deepEqual([...WARNING_MINUTES], [30, 10, 5, 1]);
+});
+
+test("documentTitle shows the time left, pause state and view", () => {
+  assert.equal(documentTitle("session", { ms: 7_200_000 }), `2 h left${TITLE_SUFFIX}`);
+  assert.equal(documentTitle("session", { ms: 4_320_000 }), `1 h 12 min left${TITLE_SUFFIX}`);
+  assert.equal(documentTitle("session", { ms: 540_001 }), `10 min left${TITLE_SUFFIX}`);
+  assert.equal(documentTitle("session", { ms: 1 }), `1 min left${TITLE_SUFFIX}`);
+  assert.equal(documentTitle("session", { ms: 540_001, paused: true }), `Paused · 10 min left${TITLE_SUFFIX}`);
+  assert.equal(documentTitle("session", { timed: false }), `Untimed session${TITLE_SUFFIX}`);
+  assert.equal(documentTitle("time-up"), `Time is up${TITLE_SUFFIX}`);
+  assert.equal(documentTitle("finish"), `Session complete${TITLE_SUFFIX}`);
+  assert.equal(documentTitle("welcome"), APP_TITLE);
+  assert.equal(APP_TITLE, "Amazing Interview Prep — Practice Studio");
+});
+
+test("leaveHint describes what happens to the clock", () => {
+  const timed = createSession({ track: "coding", level: "Senior", cases, attempt: 0, now: 1000 });
+  const untimed = createSession({ track: "coding", level: "Senior", cases, attempt: 0, now: 1000, timed: false });
+  assert.equal(leaveHint(untimed, 2000), "Practice time stops");
+  assert.equal(leaveHint(timed, 2000), "Clock keeps running");
+  assert.equal(leaveHint(pauseClock(timed, 2000), 3000), "Clock paused");
+  assert.equal(leaveHint(timed, timed.deadlineAt + 1), "Time is up");
+});
+
+test("notesFileName builds a safe dated name", () => {
+  const at = Date.UTC(2026, 11, 15, 9);
+  assert.equal(notesFileName({ track: "coding", level: "Mid-level", startedAt: at }),
+    "interview-notes-coding-mid-level-2026-12-15.md");
+  assert.equal(notesFileName({ track: "coding", level: "Senior / Staff", startedAt: at }),
+    "interview-notes-coding-senior-staff-2026-12-15.md");
+  assert.equal(notesFileName({ track: "coding", level: "Senior" }),
+    "interview-notes-coding-senior-undated.md");
 });

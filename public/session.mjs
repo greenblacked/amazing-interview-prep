@@ -210,3 +210,64 @@ export function liveSpentMs(spentMs, enteredAt, now) {
   return (Number(spentMs) > 0 ? Number(spentMs) : 0)
     + (enteredAt === null || enteredAt === undefined ? 0 : Math.max(0, now - enteredAt));
 }
+
+/** The title of the page outside a session; matches the title in index.html. */
+export const APP_TITLE = "Amazing Interview Prep — Practice Studio";
+/** Minutes left at which the time warnings fire, largest first. */
+export const WARNING_MINUTES = Object.freeze([30, 10, 5, 1]);
+const SUFFIX = " · Amazing Interview Prep";
+
+/** The smallest warning threshold (in minutes) that still covers the time left, or null. */
+export function warningThreshold(ms) {
+  if (!(Number.isFinite(ms) && ms > 0)) return null;
+  const sorted = [...WARNING_MINUTES].sort((a, b) => a - b);
+  return sorted.find(t => ms <= t * 60_000) ?? null;
+}
+
+/** The sentence announced for a warning threshold, or an empty string. */
+export function warningText(threshold) {
+  const texts = {
+    30: "Less than 30 minutes left.",
+    10: "Less than 10 minutes left. Start wrapping up your current answer.",
+    5: "Less than 5 minutes left.",
+    1: "Less than 1 minute left. Finish your current thought.",
+  };
+  return texts[threshold] ?? "";
+}
+
+function minutesLabel(ms) {
+  const m = Number.isFinite(ms) && ms > 0 ? Math.ceil(ms / 60_000) : 0;
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 === 0 ? `${h} h` : `${h} h ${m % 60} min`;
+}
+
+/** The document title for the current view, so the time left shows in the tab. */
+export function documentTitle(view, { ms = 0, paused = false, timed = true } = {}) {
+  if (view === "session") {
+    const base = timed ? `${minutesLabel(ms)} left${SUFFIX}` : `Untimed session${SUFFIX}`;
+    return paused && timed ? `Paused · ${base}` : base;
+  }
+  if (view === "time-up") return `Time is up${SUFFIX}`;
+  if (view === "finish") return `Session complete${SUFFIX}`;
+  return APP_TITLE;
+}
+
+/** Short hint shown beside the leave button about what happens to the clock. */
+export function leaveHint(session, now = Date.now()) {
+  if (!isTimed(session)) return "Practice time stops";
+  if (isPaused(session)) return "Clock paused";
+  if (isExpiredInProgress(session, now)) return "Time is up";
+  return "Clock keeps running";
+}
+
+function slug(value) {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "session";
+}
+
+/** The file name for downloaded notes. */
+export function notesFileName(session) {
+  const date = Number.isFinite(session?.startedAt)
+    ? new Date(session.startedAt).toISOString().slice(0, 10) : "undated";
+  return `interview-notes-${slug(session?.track)}-${slug(session?.level)}-${date}.md`;
+}
