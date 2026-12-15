@@ -23,6 +23,9 @@
   --amber-soft: #f6ebd2;
   --focus: #1f5fa8;
   --shadow: 0 1px 0 var(--line), 0 18px 40px -24px rgb(28 35 32 / 0.35);
+  --mark-bg: var(--accent);
+  --mark-ink: var(--accent-ink);
+  --mark-signal: var(--signal);
 
   --serif: "Iowan Old Style", Charter, "Palatino Linotype", Palatino, "Book Antiqua", Georgia, ui-serif, serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -38,6 +41,18 @@
   --s6: 2rem;
   --s7: 3rem;
   --s8: 4rem;
+
+  /* Type scale: every font-size below uses one of these tokens. */
+  --fs-2xs: 0.75rem;
+  --fs-xs: 0.8125rem;
+  --fs-sm: 0.875rem;
+  --fs-base: 1rem;
+  --fs-md: 1.125rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.5rem;
+  --fs-2xl: 2rem;
+  --fs-title: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem);
+  --fs-display: clamp(2.4rem, 1.6rem + 3.2vw, 4.25rem);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -61,6 +76,9 @@
     --amber-soft: #33291a;
     --focus: #8cc2ff;
     --shadow: 0 1px 0 var(--line), 0 18px 40px -24px rgb(0 0 0 / 0.5);
+    --mark-bg: var(--surface-2);
+    --mark-ink: var(--ink);
+    --mark-signal: var(--signal);
   }
 }
 
@@ -161,7 +179,7 @@ main:focus {
 
 .eyebrow {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--muted);
@@ -169,7 +187,7 @@ main:focus {
 
 .field-label {
   display: block;
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 
@@ -209,7 +227,7 @@ main {
   align-items: center;
   gap: var(--s3);
   font-family: var(--serif);
-  font-size: 1.125rem;
+  font-size: var(--fs-md);
   font-weight: 700;
   color: var(--ink);
   text-decoration: none;
@@ -229,7 +247,7 @@ main {
   width: 28px;
   height: 28px;
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--mark-bg);
   flex: none;
 }
 
@@ -238,7 +256,7 @@ main {
   width: 2px;
   height: 14px;
   border-radius: 1px;
-  background: var(--accent-ink);
+  background: var(--mark-ink);
 }
 
 .mark i:nth-child(5) {
@@ -248,26 +266,12 @@ main {
   width: 2px;
   height: 20px;
   margin: -10px 0 0 -1px;
-  background: var(--signal);
+  background: var(--mark-signal);
   transform: rotate(55deg);
 }
 
-@media (prefers-color-scheme: dark) {
-  .mark {
-    background: var(--surface-2);
-  }
-
-  .mark i {
-    background: var(--ink);
-  }
-
-  .mark i:nth-child(5) {
-    background: var(--signal);
-  }
-}
-
 .local-status {
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -289,7 +293,7 @@ main {
   padding-block: var(--s5);
   border-top: 1px solid var(--line);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   color: var(--muted);
 }
 
@@ -307,7 +311,7 @@ main {
   padding: 0.625rem 1.125rem;
   border: 1px solid transparent;
   border-radius: 999px;
-  font-size: 0.9375rem;
+  font-size: var(--fs-base);
   font-weight: 600;
   line-height: 1.2;
   transition: background-color 150ms, border-color 150ms, color 150ms;
@@ -322,6 +326,17 @@ main {
   background: transparent;
   border-color: var(--control);
   color: var(--ink);
+}
+
+.button-danger {
+  background: var(--urgent);
+  color: var(--accent-ink);
+}
+
+.button-compact {
+  min-height: 2.75rem;
+  padding: 0.375rem 0.875rem;
+  font-size: var(--fs-sm);
 }
 
 .button:disabled {
@@ -366,7 +381,7 @@ main {
   position: absolute;
   left: 0;
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -406,7 +421,7 @@ main {
 
 .rubric-content h2 {
   font-family: var(--serif);
-  font-size: 1.125rem;
+  font-size: var(--fs-md);
 }
 
 .shape-reminder > .shape-list {
@@ -440,16 +455,9 @@ main {
 .score-clear {
   grid-column: 1 / -1;
   justify-self: end;
-  min-height: 2.75rem;
   min-width: 2.75rem;
   padding: 0 var(--s2);
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  font-size: 0.8125rem;
-  text-decoration: underline;
-  cursor: pointer;
+  font-size: var(--fs-xs);
 }
 
 details[open] > summary .expand-icon::after {
@@ -511,7 +519,7 @@ select,
 .score-label {
   grid-column: 1 / -1;
   padding: 0;
-  font-size: 0.875rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -533,7 +541,7 @@ select,
   padding: 0.5rem;
   border: 1px solid var(--control);
   border-radius: var(--radius-sm);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   text-align: center;
   cursor: pointer;
 }
@@ -551,23 +559,13 @@ select,
 
 /* Resume callout (generated) */
 .resume-callout {
-  margin-top: var(--s4);
+  margin-top: 0;
+  margin-bottom: var(--s5);
   padding: var(--s3) var(--s4);
   border: 1px solid var(--amber);
   border-left-width: 4px;
   border-radius: var(--radius-sm);
   background: var(--amber-soft);
-}
-
-.resume-callout button {
-  min-height: 2.75rem;
-  padding: 0 0.25rem;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .resume-title {
@@ -628,7 +626,7 @@ dialog[open] {
 
 .dialog-body h2 {
   font-family: var(--serif);
-  font-size: 1.5rem;
+  font-size: var(--fs-xl);
 }
 
 .dialog-close {
@@ -641,7 +639,7 @@ dialog[open] {
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 1.5rem;
+  font-size: var(--fs-xl);
   line-height: 1;
 }
 
@@ -669,7 +667,7 @@ dialog[open] {
 .welcome-view h1,
 .finish-card h1 {
   font-family: var(--serif);
-  font-size: clamp(2.4rem, 1.6rem + 3.2vw, 4.25rem);
+  font-size: var(--fs-display);
   line-height: 1.02;
   letter-spacing: -0.02em;
   font-weight: 700;
@@ -683,7 +681,7 @@ dialog[open] {
 
 .welcome-lede {
   max-width: 34rem;
-  font-size: 1.125rem;
+  font-size: var(--fs-md);
   color: var(--muted);
 }
 
@@ -709,12 +707,12 @@ dialog[open] {
 
 .run-sheet strong {
   font-family: var(--mono);
-  font-size: 1.25rem;
+  font-size: var(--fs-lg);
 }
 
 .run-sheet span {
   color: var(--muted);
-  font-size: 0.9375rem;
+  font-size: var(--fs-base);
 }
 
 .setup-panel {
@@ -729,7 +727,7 @@ dialog[open] {
 .setup-panel h2 {
   margin-bottom: var(--s4);
   font-family: var(--serif);
-  font-size: 1.5rem;
+  font-size: var(--fs-xl);
 }
 
 .track-grid {
@@ -757,7 +755,7 @@ dialog[open] {
 .track-option strong {
   grid-column: 1;
   font-family: var(--serif);
-  font-size: 1.0625rem;
+  font-size: var(--fs-md);
   line-height: 1.25;
 }
 
@@ -765,7 +763,7 @@ dialog[open] {
   grid-column: 1 / -1;
   align-self: end;
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
@@ -775,7 +773,7 @@ dialog[open] {
   grid-column: 2;
   grid-row: 1;
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -796,7 +794,7 @@ dialog[open] {
 }
 
 .level-hint {
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -807,6 +805,20 @@ dialog[open] {
   border: 1px solid var(--control);
   border-radius: var(--radius-sm);
   overflow: hidden;
+}
+
+.level-description {
+  margin-top: var(--s2);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.level-description:empty {
+  display: none;
+}
+
+.clock-picker {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .level-option {
@@ -844,14 +856,14 @@ dialog[open] {
 
 .track-description {
   flex: 1 1 14rem;
-  font-size: 0.9375rem;
+  font-size: var(--fs-base);
   color: var(--muted);
 }
 
 #editor-message {
   margin-top: var(--s3);
   color: var(--urgent);
-  font-size: 0.9375rem;
+  font-size: var(--fs-base);
 }
 
 #editor-message:empty {
@@ -868,7 +880,7 @@ dialog[open] {
 .prep-brief h2 {
   margin-top: var(--s1);
   font-family: var(--serif);
-  font-size: 1.5rem;
+  font-size: var(--fs-xl);
 }
 
 .brief-focus {
@@ -897,7 +909,7 @@ dialog[open] {
 
 .brief-block h3 {
   margin-bottom: var(--s2);
-  font-size: 1rem;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 
@@ -910,8 +922,12 @@ dialog[open] {
   padding-top: var(--s3);
   border-top: 1px solid var(--line);
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
+}
+
+.history-button {
+  margin-top: var(--s2);
 }
 
 /* ---------- Session view ---------- */
@@ -930,7 +946,7 @@ dialog[open] {
   align-items: center;
   gap: var(--s2);
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -956,17 +972,19 @@ dialog[open] {
 }
 
 .pace-label {
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--accent);
 }
 
-.timer-wrap[data-pace="wrap"] .pace-lamp {
+.timer-wrap[data-pace="wrap"] .pace-lamp,
+.timer-wrap[data-pace="behind"] .pace-lamp {
   background: var(--amber);
   box-shadow: 0 0 0 3px var(--amber-soft);
 }
 
-.timer-wrap[data-pace="wrap"] .pace-label {
+.timer-wrap[data-pace="wrap"] .pace-label,
+.timer-wrap[data-pace="behind"] .pace-label {
   color: var(--amber);
 }
 
@@ -984,19 +1002,33 @@ dialog[open] {
   box-shadow: 0 0 0 3px var(--surface-2);
 }
 
-.timer-wrap[data-pace="done"] .pace-label {
+.timer-wrap[data-pace="paused"] .pace-lamp,
+.timer-wrap[data-pace="untimed"] .pace-lamp {
+  background: var(--control);
+  box-shadow: 0 0 0 3px var(--surface-2);
+}
+
+.timer-wrap[data-pace="done"] .pace-label,
+.timer-wrap[data-pace="paused"] .pace-label,
+.timer-wrap[data-pace="untimed"] .pace-label {
   color: var(--muted);
+}
+
+#pause-button {
+  flex: none;
+  margin-block: 0;
+  margin-left: var(--s2);
 }
 
 .timer-label {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   color: var(--muted);
 }
 
 #timer {
   font-family: var(--mono);
-  font-size: 1.25rem;
+  font-size: var(--fs-lg);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1004,7 +1036,27 @@ dialog[open] {
   color: var(--urgent);
 }
 
-/* The tape: session time remaining */
+/* The tape: session time remaining. The mark sits at 80 of 120 minutes remaining. */
+.timer-tape {
+  position: relative;
+}
+
+.tape-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: calc(100% * 80 / 120);
+  border-left: 2px solid var(--ink);
+  pointer-events: none;
+}
+
+.plan-now {
+  margin-top: var(--s1);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  color: var(--muted);
+}
+
 #timer-progress {
   -webkit-appearance: none;
   appearance: none;
@@ -1070,6 +1122,12 @@ dialog[open] {
 .question-column {
   grid-area: question;
   min-width: 0;
+  align-self: start;
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .notes-column {
@@ -1080,6 +1138,12 @@ dialog[open] {
 .question-controls {
   grid-area: controls;
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding-block: var(--s4);
 }
 
 /* Rail as index tabs */
@@ -1092,12 +1156,12 @@ dialog[open] {
 
 .rail-heading h2 {
   font-family: var(--serif);
-  font-size: 1.125rem;
+  font-size: var(--fs-md);
 }
 
 .progress-count {
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -1112,7 +1176,7 @@ dialog[open] {
   display: block;
   margin-top: var(--s4);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   font-weight: 400;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -1139,7 +1203,7 @@ dialog[open] {
 
 .nav-num {
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -1147,7 +1211,7 @@ dialog[open] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.9375rem;
+  font-size: var(--fs-sm);
 }
 
 .nav-check {
@@ -1167,29 +1231,20 @@ dialog[open] {
 }
 
 /* Question card */
-.question-column {
-  align-self: start;
-  padding: clamp(1.25rem, 3vw, 2.5rem);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
 .question-kicker {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s3);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   color: var(--muted);
 }
 
 #question-title {
   margin-top: var(--s3);
   font-family: var(--serif);
-  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem);
+  font-size: var(--fs-title);
   line-height: 1.15;
 }
 
@@ -1197,7 +1252,7 @@ dialog[open] {
   max-width: 62ch;
   margin-top: var(--s4);
   font-family: var(--serif);
-  font-size: 1.1875rem;
+  font-size: var(--fs-lg);
   line-height: 1.6;
   white-space: pre-line;
 }
@@ -1209,11 +1264,19 @@ dialog[open] {
 }
 
 .prompt-examples h2 {
-  font-size: 1rem;
+  font-size: var(--fs-base);
 }
 
 .prompt-examples li {
   margin-top: var(--s2);
+}
+
+.answer-level-note {
+  margin-top: var(--s3);
+  padding-top: var(--s2);
+  border-top: 1px dashed var(--line);
+  font-size: var(--fs-xs);
+  color: var(--muted);
 }
 
 .answer-gate {
@@ -1231,15 +1294,6 @@ dialog[open] {
   flex: 1 1 14rem;
 }
 
-.question-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-  padding-block: var(--s4);
-}
-
 .control-right {
   display: flex;
   flex-wrap: wrap;
@@ -1249,13 +1303,51 @@ dialog[open] {
 
 #question-time-hint {
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
 #question-time-hint.over {
   color: var(--amber);
   font-weight: 600;
+}
+
+/* Per-question allowance bar next to the hint */
+.question-time-progress {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 6rem;
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--control);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.question-time-progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.question-time-progress::-webkit-progress-value {
+  background: var(--control);
+}
+
+.question-time-progress::-moz-progress-bar {
+  background: var(--control);
+}
+
+.question-time-progress.over {
+  color: var(--amber);
+}
+
+.question-time-progress.over::-webkit-progress-value {
+  background: var(--amber);
+}
+
+.question-time-progress.over::-moz-progress-bar {
+  background: var(--amber);
 }
 
 /* Notes pad */
@@ -1276,18 +1368,18 @@ dialog[open] {
 
 .notes-head h2 {
   font-family: var(--serif);
-  font-size: 1.25rem;
+  font-size: var(--fs-lg);
 }
 
 .autosave-label {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   color: var(--muted);
 }
 
 .notes-intro {
   padding: 0 var(--s4) var(--s3);
-  font-size: 0.875rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1332,7 +1424,7 @@ dialog[open] {
   padding: var(--s3) var(--s4);
   border-top: 1px solid var(--line);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   color: var(--muted);
 }
 
@@ -1344,7 +1436,7 @@ dialog[open] {
 
 .scorecard-intro,
 .rubric-text {
-  font-size: 0.9375rem;
+  font-size: var(--fs-base);
   color: var(--ink);
 }
 
@@ -1367,7 +1459,7 @@ dialog[open] {
 .finish-summary {
   margin-top: var(--s4);
   color: var(--muted);
-  font-size: 1.0625rem;
+  font-size: var(--fs-md);
 }
 
 .finish-stats {
@@ -1386,13 +1478,26 @@ dialog[open] {
 .finish-stat strong {
   display: block;
   font-family: var(--mono);
-  font-size: 2rem;
+  font-size: var(--fs-2xl);
   font-variant-numeric: tabular-nums;
 }
 
 .finish-stat span {
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
+}
+
+.archive-status {
+  margin-top: var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--amber);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+}
+
+.archive-status:empty {
+  display: none;
 }
 
 .debrief {
@@ -1401,12 +1506,12 @@ dialog[open] {
 
 .debrief h2 {
   font-family: var(--serif);
-  font-size: 1.5rem;
+  font-size: var(--fs-xl);
 }
 
 .debrief h3 {
   margin-top: var(--s5);
-  font-size: 1rem;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 
@@ -1467,7 +1572,7 @@ dialog[open] {
 
 .criterion-value {
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
 }
 
 .debrief-questions {
@@ -1496,8 +1601,29 @@ dialog[open] {
 .dq-meta {
   grid-column: 2;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   color: var(--muted);
+}
+
+.dq-notes {
+  grid-column: 2;
+  display: grid;
+  gap: var(--s1);
+  margin-top: var(--s2);
+}
+
+.dq-note-label {
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.dq-note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
 }
 
 .dq-flags {
@@ -1511,11 +1637,12 @@ dialog[open] {
   padding: 0.125rem 0.5rem;
   border: 1px solid currentColor;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
 }
 
-.dq-flag[data-flag="stuck"] {
+.dq-flag[data-flag="stuck"],
+.dq-flag[data-flag="expired"] {
   background: var(--urgent-soft);
   color: var(--urgent);
 }
@@ -1526,7 +1653,8 @@ dialog[open] {
   color: var(--amber);
 }
 
-.dq-flag[data-flag="empty"] {
+.dq-flag[data-flag="empty"],
+.dq-flag[data-flag="summary"] {
   background: transparent;
   color: var(--muted);
   border-color: var(--control);
@@ -1554,7 +1682,7 @@ dialog[open] {
   background: var(--surface);
   color: var(--ink);
   font-family: var(--mono);
-  font-size: max(16px, 0.875rem);
+  font-size: var(--fs-base);
 }
 
 .finish-actions {
@@ -1566,7 +1694,80 @@ dialog[open] {
 
 .privacy-note {
   margin-top: var(--s4);
-  font-size: 0.875rem;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* ---------- History view ---------- */
+.history-card h1 {
+  font-family: var(--serif);
+  font-size: var(--fs-title);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+.history-context {
+  margin-top: var(--s2);
+  color: var(--muted);
+}
+
+.history-status {
+  margin-top: var(--s3);
+}
+
+.history-status:empty {
+  display: none;
+}
+
+.history-list {
+  margin: var(--s5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s3) var(--s4);
+  padding-block: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+
+.history-main {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.history-date {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+
+.history-meta {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.history-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.history-cap {
+  margin-top: var(--s4);
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -1671,6 +1872,7 @@ dialog[open] {
   }
 
   .timer-wrap {
+    flex-wrap: wrap;
     margin-left: 0;
   }
 
@@ -1685,7 +1887,7 @@ dialog[open] {
 
   html {
     /* Keep focused controls and scrollIntoView targets above the sticky bar. */
-    scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom));
   }
 
   .question-controls {
@@ -1705,7 +1907,14 @@ dialog[open] {
   #question-time-hint {
     order: -1;
     flex: 1 0 100%;
-    font-size: 0.75rem;
+    font-size: var(--fs-2xs);
+  }
+
+  .question-time-progress {
+    order: -1;
+    flex: 1 0 100%;
+    width: auto;
+    height: 3px;
   }
 
   .question-controls .button {
@@ -1732,7 +1941,8 @@ dialog[open] {
     background: var(--surface);
   }
 
-  .button-primary:hover {
+  .button-primary:hover,
+  .button-danger:hover {
     filter: brightness(1.08);
   }
 
@@ -1747,17 +1957,7 @@ dialog[open] {
 }
 
 @media (pointer: coarse) {
-  .button,
-  .text-button,
-  .icon-button,
-  .question-link,
-  .level-option,
-  .track-option,
-  .score-option span,
-  summary {
-    min-height: 44px;
-  }
-
+  /* Every other touch target already has min-height 2.75rem; listing .track-option here would shrink its 5.5rem minimum. */
   .icon-button {
     min-width: 44px;
     min-height: 44px;
@@ -1827,6 +2027,58 @@ dialog[open] {
   .mark {
     forced-color-adjust: none;
   }
+
+  /* Keep the author fill visible and give each bar a visible edge. */
+  #timer-progress,
+  #question-progress,
+  .question-time-progress {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+
+  /* The border would otherwise eat the thin bars. */
+  #question-progress,
+  .question-time-progress {
+    min-height: 6px;
+  }
+
+  /* System colors give the fill and the track a real contrast in every theme. */
+  #timer-progress::-webkit-progress-bar,
+  #question-progress::-webkit-progress-bar,
+  .question-time-progress::-webkit-progress-bar {
+    background: Canvas;
+  }
+
+  #timer-progress::-webkit-progress-value,
+  #question-progress::-webkit-progress-value,
+  .question-time-progress::-webkit-progress-value {
+    background: Highlight;
+  }
+
+  #timer-progress::-moz-progress-bar,
+  #question-progress::-moz-progress-bar,
+  .question-time-progress::-moz-progress-bar {
+    background: Highlight;
+  }
+
+  #timer-progress,
+  #question-progress,
+  .question-time-progress {
+    background: Canvas;
+  }
+
+  .app-dialog {
+    border: 1px solid CanvasText;
+  }
+
+  .button-primary,
+  .button-danger {
+    border: 2px solid ButtonText;
+  }
+
+  .tape-mark {
+    border-left-color: CanvasText;
+  }
 }
 
 /* ---------- Print ---------- */
@@ -1836,11 +2088,22 @@ dialog[open] {
   .question-controls,
   .session-topline,
   #timer-progress,
+  #timer-tape,
+  #plan-now,
+  #pause-button,
+  .history-actions,
+  #history-status,
+  #archive-status,
+  #history-back,
   .finish-actions,
   .debrief-export,
   .site-footer,
   .skip-link {
     display: none !important;
+  }
+
+  .dq-notes {
+    color: CanvasText;
   }
 
   body,
