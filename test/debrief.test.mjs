@@ -5,7 +5,7 @@ import { createSession } from "../public/session.mjs";
 import { criteriaFor } from "../public/prep.mjs";
 import {
   wordCount, addTime, summarize, toMarkdown, historyEntry, readiness,
-  spentMinutes, isOverTime, localDate, fence,
+  spentMinutes, isOverTime, localDate, fence, attemptSummary,
 } from "../public/debrief.mjs";
 
 function fullSession() {
@@ -209,4 +209,76 @@ test("historyEntry keeps expired and null scores", () => {
   const e = historyEntry(s, summarize(s));
   assert.equal(e.expired, true);
   assert.equal(e.averageScore, null);
+});
+
+test("summarize reports an untimed session and rounds the paused minutes", () => {
+  const { s } = fullSession();
+  const plain = summarize(s);
+  assert.equal(plain.timed, true);
+  assert.equal(plain.pausedMinutes, 0);
+  const untimed = summarize({ ...s, timed: false });
+  assert.equal(untimed.timed, false);
+  assert.equal(summarize({ ...s, pausedTotalMs: 12 * 60000 + 20000 }).pausedMinutes, 12);
+  assert.equal(summarize({ ...s, pausedTotalMs: 12 * 60000 + 40000 }).pausedMinutes, 13);
+  for (const bad of [-5, "x", NaN, null]) assert.equal(summarize({ ...s, pausedTotalMs: bad }).pausedMinutes, 0);
+  assert.equal(summarize({}).timed, true);
+});
+
+test("minutesPracticed is capped at two hours only for a timed session", () => {
+  const MIN = 60000;
+  const questions = [{ spentMs: 100 * MIN }, { spentMs: 80 * MIN }];
+  assert.equal(summarize({ questions }).minutesPracticed, 120);
+  assert.equal(summarize({ questions, timed: false }).minutesPracticed, 180);
+  assert.equal(summarize({ questions: [{}], timed: false, startedAt: 0, finishedAt: 200 * MIN })
+    .minutesPracticed, 200);
+});
+
+test("minutesPracticed fallback subtracts the paused time", () => {
+  const MIN = 60000;
+  const base = { questions: [{}, {}], startedAt: 0, finishedAt: 50 * MIN };
+  assert.equal(summarize(base).minutesPracticed, 50);
+  assert.equal(summarize({ ...base, pausedTotalMs: 20 * MIN }).minutesPracticed, 30);
+  assert.equal(summarize({ ...base, pausedTotalMs: 500 * MIN }).minutesPracticed, 1);
+  assert.equal(summarize({ ...base, questions: [{ spentMs: 5 * MIN }], pausedTotalMs: 20 * MIN })
+    .minutesPracticed, 5);
+});
+
+test("toMarkdown meta line notes an untimed session and paused time", () => {
+  const { s } = fullSession();
+  const metaOf = session => toMarkdown(session, summarize(session), "Coding").split("\n")[2];
+  const plain = metaOf(s);
+  assert.ok(!plain.includes("untimed") && !plain.includes("paused"));
+  assert.equal(metaOf({ ...s, timed: false }), plain + " · untimed");
+  assert.equal(metaOf({ ...s, pausedTotalMs: 12 * 60000 }), plain + " · clock paused 12 min");
+  assert.equal(metaOf({ ...s, timed: false, pausedTotalMs: 12 * 60000 }),
+    plain + " · untimed · clock paused 12 min");
+  for (const extra of [{ timed: false }, { pausedTotalMs: 12 * 60000 }]) {
+    const md = toMarkdown({ ...s, ...extra }, summarize({ ...s, ...extra }), "Coding");
+    assert.ok(!md.includes("undefined") && !md.includes("null"));
+  }
+  const noDate = { questions: [{ title: "T" }], timed: false };
+  const md = toMarkdown(noDate, summarize(noDate), "Coding");
+  assert.ok(md.includes(" · session 1 · untimed"));
+  assert.ok(!md.includes("undefined") && !md.includes("null"));
+});
+
+test("attemptSummary builds the heading and meta line of a history row", () => {
+  const stamp = new Date(2026, 11, 8, 12).getTime();
+  const full = attemptSummary({ id: "a", attempt: 2, finishedAt: stamp, averageScore: 1.5,
+    total: 12, reviewed: 3, withNotes: 4, expired: true, archived: true });
+  assert.deepEqual(full, {
+    id: "a", date: "2026-12-08", label: "Session 3", heading: "2026-12-08 · Session 3",
+    meta: "Average 1.5/2 · reviewed 3/12 · notes on 4/12", expired: true, archived: true,
+  });
+  const bare = attemptSummary({ id: "b", attempt: 0, averageScore: null, total: 12, reviewed: 8, withNotes: 10 });
+  assert.equal(bare.heading, "Session 1");
+  assert.equal(bare.date, "");
+  assert.equal(bare.meta, "Not scored · reviewed 8/12 · notes on 10/12");
+  assert.equal(bare.expired, false);
+  assert.equal(bare.archived, false);
+  assert.equal(attemptSummary({ attempt: 1, averageScore: 0.666 }).meta, "Average 0.7/2");
+  assert.equal(attemptSummary({}).meta, "Not scored");
+  assert.equal(attemptSummary({ attempt: -3 }).label, "Session 1");
+  assert.equal(attemptSummary({ attempt: "2" }).label, "Session 1");
+  assert.equal(attemptSummary({ expired: "yes", archived: 1 }).expired, false);
 });
