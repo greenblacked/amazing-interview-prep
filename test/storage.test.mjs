@@ -4,6 +4,7 @@ import {
   readRecord, writeRecord, readHistory, appendHistory, HISTORY_LIMIT, HISTORY_KEY,
   ATTEMPT_PREFIX, ARCHIVE_LIMIT, attemptKey, hasAttempt, readAttempt, archiveAttempt,
   deleteAttempt, ensureArchived, listAttempts,
+  RECORD_PREFIX, LAST_ACTIVE_KEY, saveRecord, readLastActive, writeLastActive,
 } from "../public/storage.mjs";
 
 test("independent editors preserve both tracks and upgrade legacy notes on save", () => {
@@ -469,4 +470,58 @@ test("listAttempts filters by pair, sorts newest first and defaults archived to 
   assert.deepEqual(list.map(e => e.archived), [false, false, true, false]);
   assert.deepEqual(listAttempts(null, "coding", "Senior"), []);
   assert.equal(history[1].archived, undefined);
+});
+
+function throwingStorage() {
+  return {
+    getItem() { throw new Error("blocked"); },
+    setItem() { throw new Error("quota"); },
+  };
+}
+
+const offered = { tracks: ["coding", "sql"], levels: ["Junior", "Senior"] };
+
+test("records live under RECORD_PREFIX", () => {
+  const storage = memoryStorage();
+  assert.equal(RECORD_PREFIX, "interview:session:");
+  writeRecord(storage, "coding:Senior", { attempt: 0, deadlineAt: 1000, questions: [{ notes: "a" }] });
+  assert.ok(storage.records.has(RECORD_PREFIX + "coding:Senior"));
+});
+
+test("saveRecord reports whether the record was stored", () => {
+  const storage = memoryStorage();
+  const session = { attempt: 1, deadlineAt: 1000, questions: [{ notes: "kept" }] };
+  assert.equal(saveRecord(storage, "sql:Junior", session), true);
+  assert.equal(readRecord(storage, "sql:Junior").session.questions[0].notes, "kept");
+  assert.equal(saveRecord(throwingStorage(), "sql:Junior", session), false);
+  assert.equal(saveRecord(null, "sql:Junior", session), false);
+});
+
+test("readLastActive returns null for anything unusable and never throws", () => {
+  const storage = memoryStorage();
+  assert.equal(readLastActive(storage, offered), null);
+  for (const bad of ["{", "42", "null", JSON.stringify({ track: "sql" }),
+    JSON.stringify({ track: "nope", level: "Junior" }),
+    JSON.stringify({ track: "sql", level: "Principal" })]) {
+    storage.setItem(LAST_ACTIVE_KEY, bad);
+    assert.equal(readLastActive(storage, offered), null, bad);
+  }
+  assert.equal(readLastActive(throwingStorage(), offered), null);
+  assert.equal(readLastActive(null, offered), null);
+  assert.equal(readLastActive(undefined, offered), null);
+});
+
+test("readLastActive returns the pair and ignores extra fields", () => {
+  const storage = memoryStorage();
+  storage.setItem(LAST_ACTIVE_KEY, JSON.stringify({ track: "sql", level: "Senior", extra: 1 }));
+  assert.deepEqual(readLastActive(storage, offered), { track: "sql", level: "Senior" });
+});
+
+test("writeLastActive round-trips and reports failure", () => {
+  const storage = memoryStorage();
+  assert.equal(writeLastActive(storage, "coding", "Junior"), true);
+  assert.deepEqual(JSON.parse(storage.records.get(LAST_ACTIVE_KEY)), { track: "coding", level: "Junior" });
+  assert.deepEqual(readLastActive(storage, offered), { track: "coding", level: "Junior" });
+  assert.equal(writeLastActive(throwingStorage(), "coding", "Junior"), false);
+  assert.equal(writeLastActive(null, "coding", "Junior"), false);
 });

@@ -6,6 +6,10 @@ export const HISTORY_LIMIT = 30;
 export const ATTEMPT_PREFIX = "interview:attempt:";
 // Most recent full snapshots kept per track and level; older attempts keep only their summary.
 export const ARCHIVE_LIMIT = 10;
+// Live session records are stored one per track and level under this prefix.
+export const RECORD_PREFIX = "interview:session:";
+// The track and level that were last open, so the welcome screen can offer them again.
+export const LAST_ACTIVE_KEY = "interview:last";
 
 function validSession(session) {
   if (!session || typeof session !== "object" || !Array.isArray(session.questions)) return false;
@@ -54,14 +58,14 @@ function normalize(record) {
 }
 
 export function readRecord(storage, key) {
-  const saved = storage.getItem("interview:session:" + key);
+  const saved = storage.getItem(RECORD_PREFIX + key);
   if (saved) return normalize(JSON.parse(saved));
   const legacy = JSON.parse(storage.getItem("amazing-interview-prep:v1") || "{}");
   return normalize({ session: legacy?.sessions?.[key], nextAttempt: legacy?.attempts?.[key] ?? 0 });
 }
 
 export function writeRecord(storage, key, session) {
-  storage.setItem("interview:session:" + key, JSON.stringify({
+  storage.setItem(RECORD_PREFIX + key, JSON.stringify({
     session, nextAttempt: session.attempt + 1,
   }));
 }
@@ -206,7 +210,7 @@ export function deleteAttempt(storage, id) {
   const level = entry?.level ?? snapshot?.level;
   if (typeof track === "string" && typeof level === "string") {
     const pair = `${track}:${level}`;
-    const key = "interview:session:" + pair;
+    const key = RECORD_PREFIX + pair;
     try {
       const saved = storage.getItem(key);
       if (saved) {
@@ -284,4 +288,39 @@ export function listAttempts(history, track, level) {
       return a.i - b.i;
     })
     .map(({ e }) => ({ ...e, archived: e.archived === true }));
+}
+
+/** Writes a live record and reports whether it was stored. Never throws. */
+export function saveRecord(storage, key, session) {
+  try {
+    writeRecord(storage, key, session);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads the last open track and level when both are still offered. Never throws. */
+export function readLastActive(storage, { tracks = [], levels = [] } = {}) {
+  try {
+    const value = JSON.parse(storage.getItem(LAST_ACTIVE_KEY) ?? "null");
+    if (value && typeof value === "object"
+      && typeof value.track === "string" && typeof value.level === "string"
+      && tracks.includes(value.track) && levels.includes(value.level)) {
+      return { track: value.track, level: value.level };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the last open track and level. Returns false when it cannot be stored. */
+export function writeLastActive(storage, track, level) {
+  try {
+    storage.setItem(LAST_ACTIVE_KEY, JSON.stringify({ track, level }));
+    return true;
+  } catch {
+    return false;
+  }
 }
