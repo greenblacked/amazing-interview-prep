@@ -6,7 +6,7 @@ import os
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import pytest
@@ -49,6 +49,17 @@ window.__csp = [];
 document.addEventListener('securitypolicyviolation', (e) => {
   window.__csp.push(e.violatedDirective);
 });
+"""
+
+# WebKit's CSP refuses the style element that Playwright injects while taking a
+# screenshot (caret and animation handling). The app has no inline styles.
+SCREENSHOT_STYLE_REFUSAL = (
+    "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' "
+    "does not appear in the style-src directive of the Content Security Policy."
+)
+
+TRIM_CSP_VIOLATIONS = """
+(count) => { const c = window.__csp; if (!c) return; window.__csp = c.slice(0, count).concat(c.slice(count).filter((d) => !String(d).startsWith('style-src'))); }
 """
 
 NewPage = Callable[..., "Page"]
@@ -111,15 +122,40 @@ def new_page(browser: Browser) -> Iterator[NewPage]:
             context.add_init_script(script)
         page = context.new_page()
         pages.append(page)
+        screenshots_in_flight = 0
 
         def on_console(message: ConsoleMessage) -> None:
             if message.type != "error":
+                return
+            if screenshots_in_flight and message.text == SCREENSHOT_STYLE_REFUSAL:
                 return
             if urlsplit(message.location.get("url", "")).path == "/favicon.ico":
                 return
             console_errors.append(message.text)
 
         page.on("console", on_console)
+
+        take_screenshot = page.screenshot
+
+        def screenshot(*args: Any, **kwargs: Any) -> bytes:
+            """Screenshot that ignores only Playwright's own injected-style CSP refusal."""
+            nonlocal screenshots_in_flight
+            violations_before = page.evaluate("(window.__csp || []).length")
+            screenshots_in_flight += 1
+            try:
+                return take_screenshot(*args, **kwargs)
+            finally:
+                try:
+                    # Console and CSP events arrive asynchronously: round-trip to
+                    # flush them while the flag is still set, then drop the
+                    # violations the screenshot itself caused.
+                    # A failed flush can only cause a false failure, never hide a violation.
+                    page.evaluate(TRIM_CSP_VIOLATIONS, violations_before)
+                except PlaywrightError:
+                    pass
+                screenshots_in_flight -= 1
+
+        page.screenshot = screenshot  # type: ignore[method-assign]
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         # Accept any beforeunload prompt so teardown and reloads never hang.
         page.on("dialog", lambda dialog: dialog.accept())
