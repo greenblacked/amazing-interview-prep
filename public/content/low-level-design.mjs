@@ -4,13 +4,13 @@ export default {
   practical: {
     "a-safe-file-walker": {
       opening: {
-        Junior: "Design a file walker for a folder tree of at most 100 entries. A caller passes a root path and chooses whether symbolic links are followed, and expects paths in sorted order.",
+        Junior: "Design a file walker for a folder tree of at most 100 entries. A caller passes a root path and chooses whether symbolic links are followed, and expects a deterministic, sorted-per-folder order.",
         "Mid-level": "Design a file traversal API with optional symbolic-link following. Callers need deterministic output and bounded traversal.",
         Senior: "Design a file traversal API with optional symbolic-link following for callers of an existing walk method that returns a list. Trees reach five million entries, one directory can hold a million names, and other processes rename files during a walk. Output must stay deterministic and memory bounded.",
       },
       answer: {
         Junior: [
-          "Modelling choice: one small Walker class with a single public method and plain data for results. Signatures: walk(root: String, followLinks: Boolean): List<Entry>, where Entry has path: String and kind: FILE, DIRECTORY or LINK. Invariant: the result is sorted by path and no directory is entered twice. Trace: root holds file a and folder b, and b holds file c. walk(“root”, false) returns root/a, root/b and root/b/c, in that order, because the names in each folder are sorted before the folder is entered.",
+          "Modelling choice: one small Walker class with a single public method and plain data for results. Signatures: walk(root: String, followLinks: Boolean): List<Entry>, where Entry has path: String and kind: FILE, DIRECTORY or LINK. Invariant: entries appear depth-first, with the names in each folder sorted, and no directory is entered twice. Trace: root holds file a and folder b, and b holds file c. walk(“root”, false) returns root/a, root/b and root/b/c, in that order, because the names in each folder are sorted before the folder is entered.",
           "Invalid input: walk(“missing”, false) must fail with a NotFoundError that names the path. It must not return an empty list, because an empty list would look like an empty folder, which correctly returns an empty list. With followLinks set and a link root/b/up that points back to root, the walker remembers each directory’s real identity, lists the link as a LINK entry, and does not enter it again. Test all three cases.",
         ],
         "Mid-level": [
