@@ -12,7 +12,8 @@ import {
   liveSpentMs,
 } from "./session.mjs";
 
-import { readRecord, writeRecord, readHistory, appendHistory } from "./storage.mjs";
+import { readRecord, persistRecord, readHistory, appendHistory } from "./storage.mjs";
+import { initThemeSwitch } from "./theme.mjs";
 import { briefFor, criteriaFor, SCORE_LABELS, trackTag, paceFor, PACE_LABELS, formatDuration, shapeFor } from "./prep.mjs";
 import { summarize, toMarkdown, historyEntry, readiness, addTime, wordCount, spentMinutes, isOverTime } from "./debrief.mjs";
 
@@ -51,12 +52,13 @@ function setSaveState(text) {
 
 function persist() {
   const key = recordKey(session.track, session.level);
-  try {
-    if (!navigator.locks) throw new Error("Persistent editing unavailable");
-    writeRecord(localStorage, key, session);
+  let saved = false;
+  // Reading the localStorage getter can throw when site data is blocked.
+  try { saved = persistRecord(localStorage, key, session); } catch { saved = false; }
+  if (saved) {
     memoryRecords.delete(key);
     setSaveState("Saved on this device");
-  } catch {
+  } else {
     memoryRecords.set(key, { session, nextAttempt: session.attempt + 1 });
     setSaveState("Only in this tab · copy notes before closing");
   }
@@ -197,14 +199,18 @@ function renderBrief() {
 function radioKeyHandler(selector, button) {
   return (event) => {
     if (
-      !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+      !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)
     )
       return;
     event.preventDefault();
     const list = [...button.parentElement.querySelectorAll(selector)];
-    const delta = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
-    const next =
-      list[(list.indexOf(button) + delta + list.length) % list.length];
+    let next;
+    if (event.key === "Home") next = list[0];
+    else if (event.key === "End") next = list[list.length - 1];
+    else {
+      const delta = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
+      next = list[(list.indexOf(button) + delta + list.length) % list.length];
+    }
     next.click();
   };
 }
@@ -385,17 +391,10 @@ function renderQuestion() {
   $("#question-title").textContent = question.title;
   $("#question-prompt").textContent = question.prompt;
   const strategy = session.track === "engineering-management" && question.title === "Strategy";
-  const strategyFollowUp = session.track === "engineering-management" && question.title === "Strategy follow-up";
   $("#strategy-examples").hidden = !strategy;
-  const strategyGuide = $("#strategy-guide");
-  strategyGuide.hidden = !(strategy || strategyFollowUp);
-  strategyGuide.open = false;
-  $("#strategy-answer").hidden = !strategy;
-  $("#strategy-follow-up-answer").hidden = !strategyFollowUp;
-  const answer = practiceAnswer(session.track, question.id);
+  const answer = practiceAnswer(session.track, question.id, session.level);
   const answerGuide = $("#practice-answer-guide");
   answerGuide.open = false;
-  strategyGuide.hidden = true;
   answerGuide.hidden = true;
   $("#practice-answer-body").replaceChildren();
   for (const paragraph of answer ?? []) {
@@ -497,9 +496,7 @@ function renderNoteCount(text) {
 function currentGuide() {
   const question = activeQuestion();
   if (!question || !session) return null;
-  const em = session.track === "engineering-management";
-  if (em && (question.title === "Strategy" || question.title === "Strategy follow-up")) return $("#strategy-guide");
-  return practiceAnswer(session.track, question.id) ? $("#practice-answer-guide") : null;
+  return practiceAnswer(session.track, question.id, session.level) ? $("#practice-answer-guide") : null;
 }
 
 function updateQuestionHint() {
@@ -849,3 +846,4 @@ helpDialog.addEventListener("click", (event) => {
 });
 
 renderSelectors();
+initThemeSwitch();

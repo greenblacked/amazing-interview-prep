@@ -65,3 +65,12 @@ export function appendHistory(storage, entry) {
   storage.setItem(HISTORY_KEY, JSON.stringify(capped));
   return capped;
 }
+
+export function persistRecord(storage, key, session) {
+  try {
+    writeRecord(storage, key, session);
+    return true;
+  } catch {
+    return false;
+  }
+}
