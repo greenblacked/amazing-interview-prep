@@ -82,7 +82,7 @@ export default {
           "A tempting shortcut is to set e to the next window’s end instead of the larger value. Then [2,4) shrinks the window to [1,4), the window [5,6) looks separate, and the total becomes 3 + 1 = 4, not 9. Cost: O(n log n) time for the sort and O(n) auxiliary space if you sort a copy, or O(log n) with an in-place sort. Skip windows with end ≤ start, and reject or flag a window with end < start.",
         ],
         Senior: [
-          "Invariant: after processing windows in start order, the current component [s, e) is the union of everything seen that overlaps or touches it, with e the largest end so far, and all closed components end before s. This holds because starts never decrease. A window starting after e cannot overlap any later window either, so the closed length can be added permanently.",
+          "Invariant: after processing windows in start order, the current component [s, e) is the union of everything seen that overlaps or touches it, with e the largest end so far, and all closed components end before s. This holds because starts never decrease. Once a window starts after e, the component [s, e) cannot overlap it or any later window, since their starts are at least as large, so its length can be added permanently.",
           "The limiting resource at ten million windows is memory and the sort. Sorting 10 million pairs at 16 bytes is 160 MB and about 2.3 × 10^8 comparisons. Because timestamps fit in 2^25, a difference array of 31,536,001 32-bit cells, 126 MB, avoids sorting: add one at each start, subtract one at each end, then prefix-sum and count seconds with a positive total. That is O(n + T) time. With 64-bit timestamps the range is too large, so sort. Union length has a known Ω(n log n) comparison lower bound for real coordinates. To scale out, merge each machine’s windows locally and combine the sorted streams with a k-way merge.",
         ],
       },
@@ -348,7 +348,7 @@ export default {
         ],
         Senior: [
           "Invariant: the list order equals recency order, and the map and list hold exactly the same keys. Maintaining that on every hit means every read writes, so one lock serializes ten million lookups per second. The first fix is sharding: hash keys to, say, 64 independent LRUs, which divides contention by 64 but makes eviction only approximately global. The second is to record hits in a small buffer and apply the recency updates in batches off the hot path, so reads stay mostly lock-free.",
-          "The limiting resource at that rate is contention and cache misses, not asymptotic cost. Per entry, a map slot plus two 8-byte links is about 16 bytes of overhead, so ten million entries cost about 160 MB before keys and values. If exact LRU order is not required, a CLOCK approximation uses one reference bit per entry and no list writes on a hit. Every get must at least read its entry, so Ω(1) per lookup is a lower bound, which the design already meets.",
+          "The limiting resource at that rate is contention and cache misses, not asymptotic cost. Per entry, two 8-byte links plus a map slot of at least 8 bytes is about 24 bytes of overhead, so ten million entries cost about 240 MB before keys and values. If exact LRU order is not required, a CLOCK approximation uses one reference bit per entry and no list writes on a hit. Every get must at least read its entry, so Ω(1) per lookup is a lower bound, which the design already meets.",
         ],
       },
       followUpAnswer: {
@@ -668,7 +668,7 @@ export default {
         ],
         Senior: [
           "Invariant: prefix[i] equals the sum of the first i values, so a range sum is a difference of two entries. With 1 million updates, each an O(n) rebuild at 10^7 steps, the total is 10^13 operations, far too slow. A Fenwick tree stores partial sums so that both an update and a prefix query touch about log2 n ≈ 24 nodes, and a range sum is two prefix queries.",
-          "The limiting resource is query throughput: 10^8 queries × 2 × 24 node visits is about 4.8 × 10^9 steps, several seconds, and the 64-bit tree takes 80 MB for ten million values. If the workload alternates phases, rebuilding a plain prefix array between phases costs 10^7 per rebuild and gives O(1) queries. A known lower bound for dynamic prefix sums is about log n / log log n per operation, so the Fenwick tree is within a log log factor of optimal. Use 64-bit sums, since totals can exceed 2^31.",
+          "The limiting resource is query throughput: 10^8 queries × 2 × 24 node visits is about 4.8 × 10^9 steps, several seconds, and the 64-bit tree takes 80 MB for ten million values. If the workload alternates phases, rebuilding a plain prefix array between phases costs 10^7 per rebuild and gives O(1) queries. Dynamic prefix sums have a known lower bound of Ω(log n) per operation in the cell-probe model, so the Fenwick tree is optimal up to a constant factor. Use 64-bit sums, since totals can exceed 2^31.",
         ],
       },
       followUpAnswer: {
