@@ -14,7 +14,7 @@ export default {
           "Cost and edges: with a primary key on id, each employee finds their manager with one lookup, so the work grows with the number of rows. Employees without a manager disappear because an inner join needs a match. A NULL salary also disappears, since comparing NULL with a number gives unknown and WHERE keeps only true. Equal salaries are not returned because the comparison is strict.",
         ],
         "Mid-level": [
-          "Query: SELECT e.id, e.salary - m.salary AS gap FROM staff AS e JOIN staff AS m ON m.id = e.manager_id WHERE e.salary > m.salary ORDER BY e.id; Constraints relied on: id is the primary key, so each employee matches at most one manager row and the join cannot multiply rows. manager_id is a nullable foreign key and salary is a nullable numeric. Test rows: (1, NULL, 100), (2, 1, 100), (3, 1, NULL), (4, 3, 150), (5, 9, 200), (6, 1, 140). The result is only (6, 40).",
+          "Query: SELECT e.id, e.salary - m.salary AS gap FROM staff AS e JOIN staff AS m ON m.id = e.manager_id WHERE e.salary > m.salary ORDER BY e.id; Constraints relied on: id is the primary key, so each employee matches at most one manager row and the join cannot multiply rows. manager_id is nullable and has no enforced foreign key, so it can dangle, and salary is a nullable numeric. Test rows: (1, NULL, 100), (2, 1, 100), (3, 1, NULL), (4, 3, 150), (5, 9, 200), (6, 1, 140). The result is only (6, 40).",
           "Walk the rows. Row 1 has no manager, so the inner join drops it. Row 2 ties its manager at 100 and the strict comparison drops it. Row 3 has an unknown salary, and NULL > 100 is unknown. Row 4 reports to row 3, whose salary is unknown. Row 5 points at manager 9, which does not exist. Only row 6 survives, 140 against 100. A tempting shortcut is COALESCE(m.salary, 0), which wrongly returns row 4 with a gap of 150 because an unknown salary is not zero. Cost: one hash join or one index lookup per row.",
         ],
         Senior: [
@@ -107,7 +107,7 @@ export default {
         ],
         Senior: [
           "Expected plan: an Index Only Scan on (service, day) INCLUDE (requests, errors) that delivers rows already ordered, feeding a WindowAgg with no sort. With integer counts the RANGE frame advances in constant time per row, so one billion rows is a single pass of about 1 to 2 microseconds a row, 1,000 to 2,000 seconds in one process. As far as I know, PostgreSQL does not spread one window step across parallel workers, so split a backfill by hash bucket of service across 64 sessions, about 30 seconds each.",
-          "Do not recompute history. Store each day's ratio and compute the new day with a query that reads only the last seven days, WHERE day BETWEEN :d - 6 AND :d, against a table range-partitioned by month so pruning reads about 7 / 365 of the data. A late correction to one day only requires recomputing that day and the six after it. Keep requests and errors as bigint and the ratio as numeric.",
+          "Do not recompute history. Store each day's ratio and compute the new day with a query that reads only the last seven days, WHERE day BETWEEN :d - 6 AND :d, against a table range-partitioned by day so pruning reads 7 partitions, about 7 / 365 of the data. A late correction to one day only requires recomputing that day and the six after it. Keep requests and errors as bigint and the ratio as numeric.",
           "Skew and validation: some services have a row every day and many are sparse, and one service may have millions of rows if the key is wider than service and day. Check the sample of 1,000 (service, day) pairs against a brute-force sum over the seven calendar days. Assert that ratio is between 0 and 1, that the output row count equals the input row count, and that days_observed is never above 7. Compare the busiest hash bucket's runtime with the median.",
         ],
       },
@@ -124,7 +124,7 @@ export default {
           "Prediction: plans 1 and 2 belong to A. Plan 1 starts Jan 1, before plan 2 ends at infinity, and plan 2 starts Jan 20, before plan 1 ends on Feb 1, so they overlap from Jan 20 to Feb 1. Account B has one plan and no pair. The result is the single account A.",
         ],
         "Mid-level": [
-          "Query: the same self-join with an extra test on both sides, (end_at IS NULL OR end_at > start_at), so an empty period does not count. Constraints relied on: id is unique, start_at is NOT NULL, and a CHECK keeps end_at above start_at. Nested periods are caught because the two inequalities are symmetric. Adjacent periods are not, since [Jan 1, Feb 1) and [Feb 1, NULL) fail b.start_at < a.end_at when both are Feb 1.",
+          "Query: the same self-join with an extra test on both sides, (end_at IS NULL OR end_at > start_at), so an empty period does not count. Constraints relied on: id is unique, start_at is NOT NULL, and there is no CHECK on end_at, so empty periods are possible, which is why the query filters them. Nested periods are caught because the two inequalities are symmetric. Adjacent periods are not, since [Jan 1, Feb 1) and [Feb 1, NULL) fail b.start_at < a.end_at when both are Feb 1.",
           "Test rows: (1, A, Jan 1, Feb 1), (2, A, Feb 1, NULL), (3, A, Jan 10, Jan 10), (4, B, Jan 1, Mar 1), (5, B, Jan 10, Jan 20), (6, B, Jan 15, Feb 1). Account A returns nothing: plans 1 and 2 are adjacent, and plan 3 is empty. Without the emptiness test, pair 1 and 3 would falsely match. Account B has three overlapping pairs, 4-5, 4-6 and 5-6, and DISTINCT returns B once. The result is B only. A GiST exclusion constraint on tstzrange(start_at, end_at) would prevent overlaps at write time.",
         ],
         Senior: [
@@ -212,7 +212,7 @@ export default {
           "Prediction: incident 1 gives +1 at 10:00 and -1 at 11:00. Incident 2 gives +1 at 10:30 and never ends. Incident 3 gives +1 at 11:00, and its -1 at 12:00 is after the cutoff and is dropped. Sorted by time and then by d, the 11:00 end comes before the 11:00 start, so the totals are 1, 2, 1, 2 and the maximum is 2. With starts first the total would reach 3 for an instant that never existed, because incident 1 ends exactly when incident 3 begins.",
         ],
         "Mid-level": [
-          "Query: the same sweep. Constraints relied on: opened is NOT NULL and a CHECK keeps resolved above opened, so empty incidents are rejected, and the query also filters them. Periods are half-open, [opened, resolved): an incident resolved at 11:00 is not open at 11:00, so at equal times the -1 sorts before the +1. A NULL resolved never emits an end, which clips an open incident at the cutoff, and incidents opened at or after the cutoff are excluded.",
+          "Query: the same sweep. Constraints relied on: opened is NOT NULL and there is no CHECK that keeps resolved above opened, so empty incidents are possible and the query filters them. Periods are half-open, [opened, resolved): an incident resolved at 11:00 is not open at 11:00, so at equal times the -1 sorts before the +1. A NULL resolved never emits an end, which clips an open incident at the cutoff, and incidents opened at or after the cutoff are excluded.",
           "Test rows with cutoff 11:30: (1, 10:00, 11:00), (2, 10:30, NULL), (3, 11:00, 12:00), (4, 11:45, NULL), (5, 10:10, 10:10). The answer is 2. Incident 4 opens after the cutoff and incident 5 is empty. A tempting shortcut is a pairwise count, for each opening time counting incidents with opened <= t AND (resolved IS NULL OR resolved > t). It returns the same 2 but compares every incident with every other one, so it is O(n²) and only fine for small tables. The sweep needs one sort, O(n log n).",
         ],
         Senior: [
@@ -234,7 +234,7 @@ export default {
           "Prediction: alpha has 40 + 10 = 50, beta has 50 and gamma has 20. Alpha and beta tie at rank 1, and gamma is rank 2, the next distinct total, not rank 3. All three teams are returned: (2024-01, alpha, 50, 1), (2024-01, beta, 50, 1) and (2024-01, gamma, 20, 2). Ranking the raw rows before adding would put beta first with 50 and alpha second with 40, which is wrong.",
         ],
         "Mid-level": [
-          "Query: the same two steps, with WHERE total IS NOT NULL in the final filter. Constraints relied on: amount is numeric, a team can have many rows in a month, and negative refunds are included in the sum. A team whose rows are all NULL gets a NULL total, and in PostgreSQL ORDER BY total DESC puts NULL first, so without the filter that team would rank first. Aggregating before ranking is required, because ranking rows measures single costs, not team totals.",
+          "Query: the same two steps, with the NULL totals removed before ranking, using HAVING SUM(amount) IS NOT NULL in the totals CTE (WHERE total IS NOT NULL inside the ranked CTE or ORDER BY total DESC NULLS LAST also work). Constraints relied on: amount is numeric, a team can have many rows in a month, and negative refunds are included in the sum. A team whose rows are all NULL gets a NULL total, and in PostgreSQL ORDER BY total DESC puts NULL first, so if the NULL total is only removed in the outer WHERE rnk <= 3, after ranking, it has already taken rank 1 and only two real totals remain. Aggregating before ranking is required, because ranking rows measures single costs, not team totals.",
           "Test: one month with totals a 90, b 80, c 80, d 70, e 70 and f 60. DENSE_RANK gives 1, 2, 2, 3, 3, 4, so a, b, c, d and e are returned, five teams for three distinct totals. RANK gives 1, 2, 2, 4, 4, 6 and drops d and e. ROW_NUMBER or LIMIT 3 returns only a, b and c and cuts the 70 tie. Cost: one hash aggregate over the rows and one small sort of the team totals per month.",
         ],
         Senior: [
@@ -278,7 +278,7 @@ export default {
           "Why it works: id is the primary key, so each employee matches at most one manager and no row is repeated. Unknown values never pass the test, because NULL compared with a number is unknown and WHERE keeps only true. Cost: one primary key lookup per employee, or one hash join over the table.",
         ],
         "Mid-level": [
-          "Query: SELECT e.id FROM employees AS e JOIN employees AS m ON m.id = e.manager_id WHERE e.salary > m.salary; Constraints relied on: id is the primary key and manager_id is a nullable foreign key to it. The inner join removes employees with a NULL manager_id or a manager that is not in the table. The strict comparison removes ties and any pair where either salary is NULL, which gives unknown. The three given rows return only 2.",
+          "Query: SELECT e.id FROM employees AS e JOIN employees AS m ON m.id = e.manager_id WHERE e.salary > m.salary; Constraints relied on: id is the primary key and manager_id is nullable and not an enforced foreign key, so it can dangle. The inner join removes employees with a NULL manager_id or a manager that is not in the table. The strict comparison removes ties and any pair where either salary is NULL, which gives unknown. The three given rows return only 2.",
           "Extra test rows: (4, 2, NULL), (5, 3, 150), (6, 99, 500), (7, 5, 150). Employee 4 has an unknown salary, 5 earns 150 against 100 and returns, 6 points at a missing manager, and 7 ties at 150. For all seven rows the result is 2 and 5. A LEFT JOIN with COALESCE(m.salary, 0) would also return 1 and 6, because a missing manager would be priced at zero. A NOT EXISTS version works too, but the join reads most clearly.",
         ],
         Senior: [
@@ -404,7 +404,7 @@ export default {
           "Two plausible fixes are NOT EXISTS, and NOT IN with the subquery filtered by WHERE customer_id IS NOT NULL. Both return customers 2 and 3. NOT EXISTS is safer because a NULL can appear later without anyone noticing, and the planner handles it as a proper anti-join. I choose NOT EXISTS, and I add a NOT NULL constraint on customer_id if guest events should not exist.",
         ],
         Senior: [
-          "The assumption that matters most is that customer_id is never NULL in two billion event rows. Evidence that would change my decision: SELECT COUNT(*) FROM checkout_events WHERE customer_id IS NULL, which must be zero for NOT IN to be safe. A nullable column can also stop the planner from using a hash anti join and force a very slow subplan. I would keep NOT EXISTS regardless.",
+          "The assumption that matters most is that customer_id is never NULL in two billion event rows. Evidence that would change my decision: SELECT COUNT(*) FROM checkout_events WHERE customer_id IS NULL, which must be zero for NOT IN to be safe. NOT IN is never planned as an anti join, and with two billion rows its hashed subplan will not fit in work_mem, so it degrades to a very slow per-row subplan. I would keep NOT EXISTS regardless.",
         ],
       },
     },
@@ -649,7 +649,7 @@ export default {
         ],
         Senior: [
           "Core idea: with the status test in WHERE, the planner knows the NULL-extended rows are dropped, so it rewrites the left join as an inner join. That changes the result, losing customers with no paid orders, and it changes the plan, since it may start from the orders side. Write the test in ON to keep the left join, so customers stay the preserved side and the right side is filtered before the join.",
-          "Cost: 2 billion orders at 60 bytes is 120 GB. Expected plan for the ON version: a Hash Right Join with the filtered paid orders on the build side, using an index on orders(customer_id) WHERE status = 'paid' to shrink it. Validate with counts: the output must have at least as many rows as customers, 200 million, and the count of distinct customers must equal the customer count. If the output is smaller, the join was turned inner.",
+          "Cost: 2 billion orders at 60 bytes is 120 GB. Expected plan for the ON version: a Hash Right Join that hashes the 200 million customers and probes with the filtered paid orders, using an index on orders(customer_id) WHERE status = 'paid' to shrink it. Validate with counts: the output must have at least as many rows as customers, 200 million, and the count of distinct customers must equal the customer count. If the output is smaller, the join was turned inner.",
         ],
       },
       followUpAnswer: {

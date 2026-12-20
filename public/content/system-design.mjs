@@ -564,7 +564,7 @@ export default {
           "Two plausible policies are fail open and fail closed. Fail open keeps the API available but removes protection, and fail closed protects backends but turns a counter outage into an API outage. I choose a local fallback limit per server, sized as the global limit divided by the server count, which keeps most users working and bounds abuse, and I alert when the fallback is active.",
         ],
         Senior: [
-          "The assumption that matters most is that the limit exists to protect a downstream system and not for billing. Evidence that would change my decision: which downstream failed in the last incident and how much headroom it has. If it protects a database with twice the headroom, I would fail open with local limits at 50 percent of the quota per node. If the limit is for billing, I would fail open and reconcile usage later from logs.",
+          "The assumption that matters most is that the limit exists to protect a downstream system and not for billing. Evidence that would change my decision: which downstream failed in the last incident and how much headroom it has. If it protects a database with twice the headroom, I would fail open with local limits totalling at most twice the quota, so each of the 200 nodes gets the quota times 2 divided by 200. If the limit is for billing, I would fail open and reconcile usage later from logs.",
         ],
       },
     },
@@ -680,7 +680,7 @@ export default {
           "Compatibility rule: every schema state must work for the code version before and after it. Dual writes keep the columns equal, so a rollback to the old code still works. Check with a query for rows where the columns differ, which must return zero before reads are switched. A backfill of 100 million rows at 5,000 rows a second takes 20,000 seconds, about 5.6 hours, so run it in the background.",
         ],
         Senior: [
-          "Core idea: an expand-contract sequence with gates. Add a new column of the new type, with no rewrite and no long lock. Deploy dual-write code to all 400 instances and confirm the version from instance metrics. Backfill 3 billion rows in batches of 5,000 by primary key range, throttled to 20 percent of write capacity: at 4,000 rows a second that would take 750,000 seconds, 8.7 days, so use 5 parallel streams for about 1.7 days.",
+          "Core idea: an expand-contract sequence with gates. Add a new column of the new type, with no rewrite and no long lock. Deploy dual-write code to all 400 instances and confirm the version from instance metrics. Backfill 3 billion rows in batches of 5,000 by primary key range, throttled to 20 percent of write capacity: at 4,000 rows a second in total that would take 750,000 seconds, about 8.7 days, so I would accept that duration, split as 5 parallel streams of 800 rows a second each, rather than raise the throttle.",
           "Proof at each gate: before switching reads, count mismatched rows with a sampled query, 1 percent of the key range at a time, and require zero, then require zero in a full scan during low traffic. Watch lock wait time, replication lag and write latency during the backfill, and stop automatically if lag exceeds 10 seconds. Rollback: until the contract step, flip reads back to the old column with a flag. The drop of the old column is a separate release after 2 weeks of clean metrics.",
         ],
       },
