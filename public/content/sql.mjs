@@ -270,7 +270,7 @@ export default {
       opening: {
         Junior: "Write a PostgreSQL query over employees(id, manager_id, salary) to return employees whose salary is strictly higher than their direct manager’s. With rows (1, NULL, 100), (2, 1, 120) and (3, 1, 100), the query must return only 2.",
         "Mid-level": "Write a PostgreSQL query over employees(id, manager_id, salary) to return employees whose salary is strictly higher than their direct manager’s. Missing managers and unknown salaries should be excluded. With rows (1, NULL, 100), (2, 1, 120), and (3, 1, 100), return only 2.",
-        Senior: "Write a PostgreSQL query over employees(id, manager_id, salary) to return employees whose salary is strictly higher than their direct manager’s. The table has 500 million rows, manager_id is indexed, and one manager has 20 million direct reports. Missing managers and unknown salaries are excluded.",
+        Senior: "Write a PostgreSQL query over employees(id, manager_id, salary) to return employees whose salary is strictly higher than their direct manager’s. The table has one billion rows, manager_id is indexed, and one manager has 20 million direct reports. Missing managers and unknown salaries are excluded.",
       },
       answer: {
         Junior: [
@@ -282,9 +282,9 @@ export default {
           "Extra test rows: (4, 2, NULL), (5, 3, 150), (6, 99, 500), (7, 5, 150). Employee 4 has an unknown salary, 5 earns 150 against 100 and returns, 6 points at a missing manager, and 7 ties at 150. For all seven rows the result is 2 and 5. A LEFT JOIN with COALESCE(m.salary, 0) would also return 1 and 6, because a missing manager would be priced at zero. A NOT EXISTS version works too, but the join reads most clearly.",
         ],
         Senior: [
-          "Query: the same join. Because id is the primary key, the join is many-to-one and the result has at most 500 million rows. The manager with 20 million reports is a single row on the unique side, so it cannot multiply the output. Expected plan: a Hash Join, or a Merge Join over the primary key index and an index on manager_id. A nested loop would run 500 million lookups, about 2,500 seconds at 5 microseconds each on one core.",
-          "Memory: the build side needs id and salary, about 40 bytes a row with overhead, 20 GB for 500 million rows, so the hash join batches into several passes and roughly doubles its I/O. A covering index on manager_id INCLUDE (id, salary) plus the primary key INCLUDE (salary) gives two ordered streams for a merge join with no hash memory. Add the salary filter after the join, since it compares two columns of different rows.",
-          "Validation under skew: pg_stats for manager_id should list the hot manager among most_common_vals with a frequency near 0.04, since 20 million of 500 million is 4 percent. Check that the joined row count equals the number of employees whose manager exists. Compare the result with a correlated subquery for the heaviest manager's reports and for 1,000 random employees. Note that a shard key on manager_id would put 4 percent of the data on one node.",
+          "Query: the same join. Because id is the primary key, the join is many-to-one and the result has at most one billion rows. The manager with 20 million reports is a single row on the unique side, so it cannot multiply the output. Expected plan: a Hash Join, or a Merge Join over the primary key index and an index on manager_id. A nested loop would run one billion lookups, about 5,000 seconds at 5 microseconds each on one core.",
+          "Memory: the build side needs id and salary, about 40 bytes a row with overhead, 40 GB for one billion rows, so the hash join batches into several passes and roughly doubles its I/O. A covering index on manager_id INCLUDE (id, salary) plus the primary key INCLUDE (salary) gives two ordered streams for a merge join with no hash memory. Add the salary filter after the join, since it compares two columns of different rows.",
+          "Validation under skew: pg_stats for manager_id should list the hot manager among most_common_vals with a frequency near 0.02, since 20 million of one billion is 2 percent. Check that the joined row count equals the number of employees whose manager exists. Compare the result with a correlated subquery for the heaviest manager's reports and for 1,000 random employees. Note that a shard key on manager_id would put 2 percent of the data on one node.",
         ],
       },
     },
@@ -532,7 +532,7 @@ export default {
           "Two plausible summaries are the average of daily rates and the ratio of totals. Take 1 visit with 1 purchase on one day and 999 visits with 9 purchases on another. The first summary gives about 50 percent and the second gives 10 / 1000 = 1 percent. I choose the ratio of totals, because it answers what fraction of all visits converted. I would show the average of daily rates only if the question is about a typical day.",
         ],
         Senior: [
-          "The assumption that matters most is that daily denominators vary a lot. Evidence that would change my decision: the spread of daily visits, for example the ratio of the busiest to the quietest day, per country. If daily visits are nearly equal, the two methods agree closely, but with a 100 to 1 spread they differ by tens of points. I would use the ratio of totals always, since it is correct in both cases.",
+          "The assumption that matters most is that daily denominators vary a lot. Evidence that would change my decision: the spread of daily visits, for example the ratio of the busiest to the quietest day, per country. If daily visits are nearly equal, the two methods agree closely, but they can differ by tens of points when the quiet days also have very different rates. I would use the ratio of totals always, since it is correct in both cases.",
         ],
       },
     },
@@ -689,7 +689,7 @@ export default {
           "Concrete example: the backfill for May 3 fails halfway and you run it again. If it only inserted rows, May 3 now has its rows twice. A safe version deletes the day's rows and inserts the new ones in one transaction, or updates by the day key, so running it twice gives the same result. Check by running it twice and comparing totals.",
         ],
         "Mid-level": [
-          "Two plausible approaches are delete-and-insert for each day in one transaction, and an upsert with ON CONFLICT on the day key. Delete-and-insert is simple, and an upsert avoids a window with no rows. Both work if the key is deterministic, so a rerun writes the same values. I choose the upsert when readers query live and delete-and-insert on a shadow table, and I log the run id.",
+          "Two plausible approaches are delete-and-insert for each day in one transaction, and an upsert with ON CONFLICT on the day key. Delete-and-insert is simple, and an upsert takes no table-wide delete and touches only the changed keys, while delete-and-insert also removes keys that should no longer exist, which a plain upsert leaves behind. Both work if the key is deterministic, so a rerun writes the same values. I choose the upsert when readers query live and delete-and-insert on a shadow table, and I log the run id.",
         ],
         Senior: [
           "The assumption that matters most is that the job's output depends only on its inputs and the day key. Evidence that would change my decision: running a day twice and comparing a checksum of the output, such as an md5 over the ordered rows, which must match. If the job reads now() or a changing upstream table, the rerun differs, so I would pass a fixed as-of timestamp and record the source snapshot used.",
