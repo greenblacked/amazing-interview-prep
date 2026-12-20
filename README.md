@@ -8,7 +8,8 @@ The five technical formats follow the [Tech OA & Interview Questions collection]
 
 Practice runs as a loop of brief, attempt, score and debrief. Before you start, a prep sheet for your track and level shows what interviewers listen for, the shape of a good answer, common misses and the bar for the level, plus your recent results at that level. During the session:
 
-- Where a model answer exists, the studio asks you to try the prompt first. Revealing it without notes is allowed but flagged in the debrief.
+- Every prompt, spoken and practical, has a model answer written for the chosen level, and the studio asks you to try first. Revealing it without notes is allowed but flagged in the debrief.
+- A System, Light or Dark switch in the header sets the color theme. The choice is stored in this browser under `interview:theme`.
 - Each prompt has a 0 to 2 scorecard (Missed, Partly, Clearly) against criteria for the track (a score can be cleared), and the time used is shown against its allowance.
 - The finish view gives a debrief with a work-on-next list and a copy-as-Markdown export.
 - History keeps a summary of the latest 30 finished sessions for each track and level, stored in this browser under the key `interview:history`.
