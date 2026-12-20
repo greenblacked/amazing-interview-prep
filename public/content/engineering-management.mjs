@@ -19,7 +19,7 @@ export default {
         ],
         Senior: [
           "Situation: three product teams, one platform team, a campaign reaching two million users on day one, and a store review that can take 24 hours, so a bad client build cannot be pulled quickly. Decision: I asked the sponsor to name one launch commander with authority to delay or roll back without a meeting, and I split ownership by layer: server flags roll back in minutes, while client fixes need a hotfix build already submitted for review.",
-          "Escalation thresholds: roll back if the crash-free rate drops below 99.5 percent, the error rate stays above one percent for ten minutes, or checkout failures exceed 0.5 percent. Any threshold goes to the launch commander, and a dispute reaches me and then the sponsor within thirty minutes. We expose 1, 10 and 50 percent over three days and rehearse twice. At thirty days I review rollback time, incidents and flag cleanup. Reflection: ownership should be fixed before the date is announced.",
+          "Escalation thresholds: roll back if the crash-free rate drops below 99.5 percent, the error rate stays above one percent for ten minutes, or checkout failures exceed 0.5 percent. Any threshold goes to the launch commander, and a dispute reaches me and then the sponsor within thirty minutes. The campaign’s deep link and entry point sit behind the server-side flag, so campaign traffic reaches only the exposed cohort: 1, 10 and 50 percent of the two million users over three days. We rehearse twice. At thirty days I review rollback time, incidents and flag cleanup. Reflection: ownership should be fixed before the date is announced.",
         ],
       },
     },
@@ -145,7 +145,7 @@ export default {
         ],
         Senior: [
           "Situation: one senior hire across three teams, a median incident resolution time of 95 minutes, and no willing lead. Decision: I hire for incident response. The 95-minute median is the measured cost, while the lead need can be covered by a rotating technical-lead role with a stretch plan. The brief states the outcome: median resolution under 50 minutes within two quarters, and a mentoring role for on-call engineers.",
-          "The scorecard covers a live debugging scenario, incident command, system judgment and coaching, each scored with written evidence before the debrief and calibrated across four interviewers. Escalation: if no candidate meets the bar in eight weeks, I bring the director the choice between lowering the bar and hiring a contractor. Thirty days after the hire starts, I review shadowing, the first on-call shift, and the plan for the gap I did not fill.",
+          "The scorecard covers a live debugging scenario, incident command, system judgment and coaching, each scored with written evidence before the debrief and calibrated across four interviewers. Escalation: if no candidate meets the bar in eight weeks, I bring the director the choice between lowering the bar and hiring a contractor. Thirty days after the hire starts, I review shadowing, the first on-call shift, and the plan for the gap I did not fill. Reflection: I would compare the new hire’s first-quarter incident times with the scorecard and adjust it before the next hire.",
         ],
       },
     },
