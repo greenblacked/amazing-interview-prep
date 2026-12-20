@@ -277,8 +277,8 @@ main {
 }
 
 .icon-button {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border: 1px solid var(--control);
   border-radius: 50%;
   background: transparent;
@@ -477,6 +477,10 @@ select,
   color: var(--ink);
 }
 
+select {
+  min-height: 2.75rem;
+}
+
 .review-input {
   min-height: 5rem;
   resize: vertical;
@@ -591,12 +595,20 @@ select,
 /* Dialogs */
 .app-dialog {
   max-width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow);
+}
+
+.app-dialog[data-tone="danger"] {
+  border-top: 4px solid var(--danger);
 }
 
 /* ::backdrop may not inherit custom properties in older Safari, so this is a literal colour. */
@@ -770,12 +782,23 @@ dialog[open] {
   color: var(--muted);
 }
 
-.track-glyph {
+.track-option::after {
+  content: "";
   grid-column: 2;
   grid-row: 1;
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  color: var(--muted);
+  align-self: start;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.25rem;
+  border: 2px solid var(--control);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.track-option[aria-checked="true"]::after {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--surface);
 }
 
 .track-option[aria-checked="true"] {
@@ -810,7 +833,7 @@ dialog[open] {
 
 .level-description {
   margin-top: var(--s2);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -824,6 +847,7 @@ dialog[open] {
 
 .level-option {
   min-height: 2.75rem;
+  overflow-wrap: break-word;
   padding: 0.5rem var(--s3);
   border: 0;
   border-left: 1px solid var(--control);
@@ -926,8 +950,8 @@ dialog[open] {
   margin-top: var(--s5);
   padding-top: var(--s3);
   border-top: 1px solid var(--line);
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -961,11 +985,18 @@ dialog[open] {
   border-radius: 999px;
 }
 
+.clock-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-left: auto;
+}
+
 .timer-wrap {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
-  margin-left: auto;
 }
 
 .pace-lamp {
@@ -1057,8 +1088,8 @@ dialog[open] {
 
 .plan-now {
   margin-top: var(--s1);
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1070,8 +1101,8 @@ dialog[open] {
 }
 
 .leave-hint {
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1082,6 +1113,10 @@ dialog[open] {
   color: var(--ink);
   font-weight: 600;
   font-size: var(--fs-sm);
+}
+
+.time-warning[data-tone="notice"] {
+  border-inline-start-color: var(--amber);
 }
 
 /* Keep the live region rendered when empty so screen readers announce the first change. */
@@ -1166,20 +1201,20 @@ dialog[open] {
   height: 3px;
   margin-top: var(--s2);
   border: 0;
-  color: var(--control);
-  background: var(--line);
+  color: var(--muted);
+  background: var(--surface-2);
 }
 
 #question-progress::-webkit-progress-bar {
-  background: var(--line);
+  background: var(--surface-2);
 }
 
 #question-progress::-webkit-progress-value {
-  background: var(--control);
+  background: var(--muted);
 }
 
 #question-progress::-moz-progress-bar {
-  background: var(--control);
+  background: var(--muted);
 }
 
 .workspace {
@@ -1326,6 +1361,7 @@ dialog[open] {
 
 .question-prompt {
   max-width: 62ch;
+  overflow-wrap: break-word;
   margin-top: var(--s4);
   font-family: var(--serif);
   font-size: var(--fs-lg);
@@ -1344,6 +1380,7 @@ dialog[open] {
 }
 
 .prompt-examples li {
+  overflow-wrap: break-word;
   margin-top: var(--s2);
 }
 
@@ -1397,21 +1434,21 @@ dialog[open] {
   height: 4px;
   border: 0;
   border-radius: 999px;
-  color: var(--control);
-  background: var(--line);
+  color: var(--muted);
+  background: var(--surface-2);
   overflow: hidden;
 }
 
 .question-time-progress::-webkit-progress-bar {
-  background: var(--line);
+  background: var(--surface-2);
 }
 
 .question-time-progress::-webkit-progress-value {
-  background: var(--control);
+  background: var(--muted);
 }
 
 .question-time-progress::-moz-progress-bar {
-  background: var(--control);
+  background: var(--muted);
 }
 
 .question-time-progress.over {
@@ -1448,8 +1485,8 @@ dialog[open] {
 }
 
 .autosave-label {
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1507,8 +1544,8 @@ dialog[open] {
   gap: var(--s3);
   padding: var(--s3) var(--s4);
   border-top: 1px solid var(--line);
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1526,6 +1563,7 @@ dialog[open] {
 
 .rubric-text {
   white-space: pre-line;
+  overflow-wrap: break-word;
 }
 
 /* ---------- Finish view ---------- */
@@ -1849,6 +1887,10 @@ dialog[open] {
   gap: var(--s2);
 }
 
+.history-delete {
+  color: var(--danger);
+}
+
 .history-cap {
   margin-top: var(--s4);
   font-size: var(--fs-xs);
@@ -1941,8 +1983,21 @@ dialog[open] {
 }
 
 @media (max-width: 759px) {
-  .leave-wrap {
-    flex-basis: 100%;
+  /* Engines without display: contents keep the wrapped topline. */
+  @supports (display: contents) {
+    .session-topline,
+    .clock-wrap {
+      display: contents;
+    }
+
+    .leave-wrap {
+      display: flex;
+      padding-top: var(--s4);
+    }
+
+    .session-meta {
+      margin-top: var(--s2);
+    }
   }
 
   .local-status {
@@ -1959,9 +2014,41 @@ dialog[open] {
     padding-inline: var(--s2);
   }
 
-  .timer-wrap {
-    flex-wrap: wrap;
-    margin-left: 0;
+  @supports (display: contents) {
+    .timer-wrap {
+      position: -webkit-sticky;
+      position: sticky;
+      top: 0;
+      z-index: 6;
+      display: flex;
+      flex-wrap: wrap;
+      margin-top: var(--s2);
+      margin-inline: -1.25rem;
+      margin-left: calc(-1 * max(1.25rem, env(safe-area-inset-left)));
+      margin-right: calc(-1 * max(1.25rem, env(safe-area-inset-right)));
+      padding: var(--s2) 1.25rem;
+      padding-left: max(1.25rem, env(safe-area-inset-left));
+      padding-right: max(1.25rem, env(safe-area-inset-right));
+      border-bottom: 1px solid var(--line);
+      background: var(--paper);
+    }
+
+    #pause-button {
+      margin: var(--s2) 0 0;
+    }
+
+    .pace-label,
+    #timer {
+      white-space: nowrap;
+    }
+
+    #timer {
+      margin-left: auto;
+    }
+  }
+
+  .timer-tape {
+    margin-top: var(--s3);
   }
 
   #notes-input {
@@ -1974,16 +2061,22 @@ dialog[open] {
   }
 
   html {
-    /* Keep focused controls and scrollIntoView targets above the sticky bar. */
+    /* Keep focused controls and scrollIntoView targets clear of both sticky bars (clock strip on top, controls at the bottom). */
+    scroll-padding-top: 5rem;
     scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom));
   }
 
   .question-controls {
+    position: -webkit-sticky;
     position: sticky;
     bottom: 0;
     z-index: 5;
     margin-inline: -1.25rem;
+    margin-left: calc(-1 * max(1.25rem, env(safe-area-inset-left)));
+    margin-right: calc(-1 * max(1.25rem, env(safe-area-inset-right)));
     padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
     border-top: 1px solid var(--line);
     background: var(--surface);
   }
@@ -1994,15 +2087,17 @@ dialog[open] {
 
   #question-time-hint {
     order: -1;
-    flex: 1 0 100%;
+    flex: 1 1 calc(100% - 4rem - var(--s3) - 1px);
+    min-width: 0;
     font-size: var(--fs-2xs);
   }
 
   .question-time-progress {
     order: -1;
-    flex: 1 0 100%;
-    width: auto;
+    flex: 0 0 4rem;
+    width: 4rem;
     height: 3px;
+    align-self: center;
   }
 
   .question-controls .button {
@@ -2016,6 +2111,42 @@ dialog[open] {
   .debrief-criterion .criterion-meter {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+}
+
+/* Short phones keep only the slim clock strip sticky. */
+@media (max-width: 759px) and (max-height: 500px) {
+  .question-controls {
+    position: static;
+  }
+
+  html {
+    scroll-padding-bottom: 0;
+  }
+}
+
+@media (max-width: 359px) {
+  .wordmark {
+    gap: var(--s2);
+    font-size: var(--fs-base);
+  }
+
+  .level-option {
+    padding-inline: var(--s1);
+    font-size: var(--fs-sm);
+  }
+
+  .timer-wrap:not([data-pace="untimed"]) .timer-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
 }
 
@@ -2044,14 +2175,6 @@ dialog[open] {
   }
 }
 
-@media (pointer: coarse) {
-  /* Every other touch target already has min-height 2.75rem; listing .track-option here would shrink its 5.5rem minimum. */
-  .icon-button {
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -2064,6 +2187,18 @@ dialog[open] {
 }
 
 @media (forced-colors: active) {
+  .track-option::after {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: Canvas;
+  }
+
+  .track-option[aria-checked="true"]::after {
+    border-color: Highlight;
+    background: Highlight;
+    box-shadow: inset 0 0 0 3px Canvas;
+  }
+
   .time-up,
   .time-warning {
     border-color: CanvasText;
