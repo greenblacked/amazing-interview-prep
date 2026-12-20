@@ -151,8 +151,8 @@ export default {
         ],
         Senior: [
           "Expected plan: range-partition events by day, 365 partitions of about 2.7 million rows. The cohort for day D needs only partition D for signups and partition D + 7 for activity, about 5.5 million rows instead of one billion. Build a hash of the 200,000 signup user ids, about 10 MB, and run a Hash Semi Join against partition D + 7. Use EXISTS, not DISTINCT then join, so the bot with ten million events is stopped at its first match per user and no sort of its events is needed.",
-          "Run it daily when day D + 7 closes, and store the pair (cohort, users, returned) in a rollup table. A full backfill reads 2 x 365 partitions, about 117 GB at roughly 160 MB each, which is a few minutes with parallel workers. Index (user_id) on the activity partitions is optional, because the semi join is a hash join and reads each partition once.",
-          "Skew and validation: the bot is one user and cannot change users or returned, but would dominate a DISTINCT step. Assert returned <= users for every cohort. Assert that the total of users over all cohorts equals COUNT(DISTINCT user_id) among signup events. Recompute three random cohorts with an independent query that joins the other way, from activity back to signups. Test the UTC midnight boundary with events at 23:59:59 and 00:00:00, and check that a cohort never appears before its day seven closes.",
+          "Run it daily when day D + 7 closes, and store the triple (cohort, users, returned) in a rollup table. A full backfill reads 2 x 365 partitions, about 117 GB at roughly 160 MB each, which is a few minutes with parallel workers. Index (user_id) on the activity partitions is optional, because the semi join is a hash join and reads each partition once.",
+          "Skew and validation: the bot is one user and cannot change users or returned, but would dominate a DISTINCT step. Assert returned <= users for every cohort. Assert that the total of users over all stored cohorts equals COUNT(DISTINCT user_id) among signup events whose cohort day + 7 is on or before the last closed day and inside the stored window. Recompute three random cohorts with an independent query that joins the other way, from activity back to signups. Test the UTC midnight boundary with events at 23:59:59 and 00:00:00, and check that a cohort never appears before its day seven closes.",
         ],
       },
     },
@@ -224,14 +224,14 @@ export default {
     },
     "top-spending-teams": {
       opening: {
-        Junior: "Given costs(team, month, amount), return for each month the three highest distinct team totals and every team tied at those totals. Take (alpha, 2024-01, 40), (alpha, 2024-01, 10), (beta, 2024-01, 50) and (gamma, 2024-01, 20).",
+        Junior: "Given costs(team, month, amount), return for each month the three highest distinct team totals and every team tied at those totals. Take (alpha, 2024-01, 40), (alpha, 2024-01, 10) and (beta, 2024-01, 50).",
         "Mid-level": "Given costs(team, month, amount), return the three highest distinct monthly totals and every team tied at those totals. Teams have many cost rows in a month, some amounts are NULL, and refunds can be negative.",
         Senior: "costs(team, month, amount) holds one billion cost rows over 120 months and 50,000 teams. For each month return the three highest distinct team totals and every team tied at them. One team produces 30 percent of the rows.",
       },
       answer: {
         Junior: [
           "Approach: add up amounts per team and month first, then rank the totals inside each month with DENSE_RANK, which gives tied teams the same rank and does not skip numbers. Query: WITH totals AS (SELECT team, month, SUM(amount) AS total FROM costs GROUP BY team, month), ranked AS (SELECT team, month, total, DENSE_RANK() OVER (PARTITION BY month ORDER BY total DESC) AS rnk FROM totals) SELECT month, team, total, rnk FROM ranked WHERE rnk <= 3 ORDER BY month, rnk, team;",
-          "Prediction: alpha has 40 + 10 = 50, beta has 50 and gamma has 20. Alpha and beta tie at rank 1, and gamma is rank 2, the next distinct total, not rank 3. All three teams are returned: (2024-01, alpha, 50, 1), (2024-01, beta, 50, 1) and (2024-01, gamma, 20, 2). Ranking the raw rows before adding would put beta first with 50 and alpha second with 40, which is wrong.",
+          "Prediction: alpha has 40 + 10 = 50 and beta has 50. Alpha and beta tie at 50, so both get dense rank 1, and both are returned: (2024-01, alpha, 50, 1) and (2024-01, beta, 50, 1). Ranking the raw rows before adding would put beta first with 50 and alpha second with 40, which is wrong.",
         ],
         "Mid-level": [
           "Query: the same two steps, with the NULL totals removed before ranking, using HAVING SUM(amount) IS NOT NULL in the totals CTE (WHERE total IS NOT NULL inside the ranked CTE or ORDER BY total DESC NULLS LAST also work). Constraints relied on: amount is numeric, a team can have many rows in a month, and negative refunds are included in the sum. A team whose rows are all NULL gets a NULL total, and in PostgreSQL ORDER BY total DESC puts NULL first, so if the NULL total is only removed in the outer WHERE rnk <= 3, after ranking, it has already taken rank 1 and only two real totals remain. Aggregating before ranking is required, because ranking rows measures single costs, not team totals.",
@@ -329,7 +329,7 @@ export default {
         ],
         Senior: [
           "Core idea: compute each count at its own grain. Orders and paying customers both come from the orders table, so never join to order_items for them. One billion orders over two years is about 1.4 million a day, so an exact daily COUNT(DISTINCT customer_id) hashes at most 1.4 million ids, about 22 MB. Run it per day partition and store the result in a daily table.",
-          "Distinct counts do not add across days, because a customer who pays on two days is one customer in the month but two in the sum of the daily counts. Store the distinct (day, customer_id) pairs, about 1.4 million a day, or keep a mergeable sketch per day such as HyperLogLog with an error near 2 percent. Validate that daily orders sum to the table total, that customers are at most orders on every day, and that a monthly distinct count is at most the sum of its daily counts.",
+          "Distinct counts do not add across days, because a customer who pays on two days is one customer in the month but two in the sum of the daily counts. Store the distinct (day, customer_id) pairs, about 1.4 million a day, or keep a mergeable sketch per day such as HyperLogLog with an error of about 1-2 percent at typical precision. Validate that daily orders sum to the table total, that customers are at most orders on every day, and that a monthly distinct count is at most the sum of its daily counts.",
         ],
       },
       followUpAnswer: {
@@ -401,7 +401,7 @@ export default {
           "Concrete example: customers 1, 2 and 3, and checkout events with customer ids 1 and NULL. With NOT IN (1, NULL), customer 2 gives 2 <> 1 true and 2 <> NULL unknown, so the whole test is unknown and customer 2 is not returned. The query returns nothing, though customers 2 and 3 never checked out. NOT EXISTS returns 2 and 3.",
         ],
         "Mid-level": [
-          "Two plausible fixes are NOT EXISTS, and NOT IN with the subquery filtered by WHERE customer_id IS NOT NULL. Both return customers 2 and 3. NOT EXISTS is safer because a NULL can appear later without anyone noticing, and the planner handles it as a proper anti-join. I choose NOT EXISTS, and I add a NOT NULL constraint on customer_id if guest events should not exist.",
+          "Two plausible fixes are NOT EXISTS, and NOT IN with the subquery filtered by WHERE customer_id IS NOT NULL. Take customers 1, 2 and 3 with checkout events for customer 1 and one guest event with NULL: both fixes return customers 2 and 3. NOT EXISTS is safer because a NULL can appear later without anyone noticing, and the planner handles it as a proper anti-join. I choose NOT EXISTS, and I add a NOT NULL constraint on customer_id if guest events should not exist.",
         ],
         Senior: [
           "The assumption that matters most is that customer_id is never NULL in two billion event rows. Evidence that would change my decision: SELECT COUNT(*) FROM checkout_events WHERE customer_id IS NULL, which must be zero for NOT IN to be safe. NOT IN is never planned as an anti join, and with two billion rows its hashed subplan will not fit in work_mem, so it degrades to a very slow per-row subplan. I would keep NOT EXISTS regardless.",
