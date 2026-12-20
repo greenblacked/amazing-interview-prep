@@ -1,6 +1,31 @@
 import { practiceCases } from "./practice-cases.mjs";
+import engineeringManagement from "./content/engineering-management.mjs";
+import coding from "./content/coding.mjs";
+import sql from "./content/sql.mjs";
+import systemDesign from "./content/system-design.mjs";
+import lowLevelDesign from "./content/low-level-design.mjs";
+import aiCoding from "./content/ai-coding.mjs";
 
 export const levels = ["Junior", "Mid-level", "Senior"];
+
+// Level-specific openings and model answers, one module per track.
+const content = {
+  "engineering-management": engineeringManagement,
+  coding,
+  sql,
+  "system-design": systemDesign,
+  "low-level-design": lowLevelDesign,
+  "ai-coding": aiCoding,
+};
+
+export function trackContent(slug) {
+  return content[slug];
+}
+
+/** Stable id for a title: lowercase ASCII words joined by single hyphens. */
+export function slugId(title) {
+  return String(title).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
 
 export const tracks = [
   {
@@ -468,20 +493,41 @@ export function questions(slug, level) {
   const tier = levels.indexOf(level);
   if (!Object.hasOwn(bank, slug) || tier < 0)
     throw new RangeError("Unknown interview track or level");
-  const existing = bank[slug].map(([title, scenario, rubric, related]) => ({
-    title,
-    prompt: scenario + " " + expectations[slug][tier],
-    rubric,
-    ...(related ? { source: "https://www.fastprep.io/" + related } : {}),
-  }));
+  const practical = content[slug].practical;
+  const opening = (id, fallback) =>
+    (Object.hasOwn(practical, id) ? practical[id].opening?.[level] : undefined) ?? fallback;
+  const existing = bank[slug].map(([title, scenario, rubric, related]) => {
+    const id = slugId(title);
+    return {
+      id,
+      title,
+      prompt: opening(id, scenario) + " " + expectations[slug][tier],
+      rubric,
+      ...(related ? { source: "https://www.fastprep.io/" + related } : {}),
+    };
+  });
   const extra = (practiceCases[slug] ?? []).map(({ id, title, prompt, rubric }) => ({
-    id, title, prompt: prompt + " " + expectations[slug][tier], rubric,
+    id, title, prompt: opening(id, prompt) + " " + expectations[slug][tier], rubric,
   }));
   return [...existing, ...extra];
 }
 
-export function practiceAnswer(track, id) {
-  return practiceCases[track]?.find(item => item.id === id)?.answer;
+const FOLLOW_UP_SUFFIX = "-follow-up";
+
+export function practiceAnswer(track, id, level) {
+  const legacy = () => practiceCases[track]?.find(item => item.id === id)?.answer;
+  if (!levels.includes(level)) return legacy();
+  const entries = content[track];
+  if (!entries) return undefined;
+  if (typeof id === "string" && id.endsWith(FOLLOW_UP_SUFFIX)) {
+    const base = id.slice(0, -FOLLOW_UP_SUFFIX.length);
+    if (Object.hasOwn(entries.oral, base)) return entries.oral[base].followUpAnswer?.[level];
+  }
+  if (typeof id === "string" && id.startsWith("oral-")) {
+    return Object.hasOwn(entries.oral, id) ? entries.oral[id].answer?.[level] : undefined;
+  }
+  const practical = Object.hasOwn(entries.practical, id) ? entries.practical[id].answer?.[level] : undefined;
+  return practical ?? legacy();
 }
 
 // Original interviewer questions and follow-ups grouped by track.
@@ -932,6 +978,11 @@ const oralRounds = {
   ]
 };
 
-export function discussionRounds(track) {
-  return oralRounds[track];
+export function discussionRounds(track, level) {
+  const oral = content[track]?.oral ?? {};
+  return oralRounds[track].map(([title, opening, followUp, rubric]) => {
+    const id = "oral-" + slugId(title);
+    const levelOpening = Object.hasOwn(oral, id) ? oral[id].opening?.[level] : undefined;
+    return [title, levelOpening ?? opening, followUp, rubric];
+  });
 }
