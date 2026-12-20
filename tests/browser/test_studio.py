@@ -307,6 +307,14 @@ def test_phone_clock_strip_stays_in_view(new_page: NewPage, site_url: str, engin
 
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     page.wait_for_function("window.scrollY > 0")
+    # The session view fades in with a 5px translateY entrance animation (animateEntrance in
+    # app.mjs). It moves the sticky strip with it, so measure once it has settled.
+    page.evaluate(
+        """async () => {
+            const running = document.getAnimations ? document.getAnimations() : [];
+            await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+        }"""
+    )
     box = page.locator("#timer-wrap").bounding_box()
     assert box is not None
     assert abs(box["y"]) <= 1, f"clock strip left the top edge: y={box['y']}"
