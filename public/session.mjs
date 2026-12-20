@@ -1,4 +1,4 @@
-import { discussionRounds } from "./bank.mjs";
+import { discussionRounds, slugId } from "./bank.mjs";
 export const SESSION_MINUTES = 120;
 export const QUESTION_MINUTES = 20; // Also used by previously saved sessions.
 
@@ -54,7 +54,7 @@ export function createSession({
     safeAttempt % 2 === 0 ? groupSize : cases.length,
   );
   const ordered = shuffled(group, hashSeed(`${track}/${level}/${safeAttempt}`));
-  const oralPool = discussionRounds(track);
+  const oralPool = discussionRounds(track, level);
   const deck = shuffled(oralPool, hashSeed(`oral/${track}/${level}`));
   const offset = (safeAttempt * 4) % deck.length;
   const rounds = shuffled(deck.slice(offset, offset + 4), hashSeed(`order/${safeAttempt}`));
@@ -63,10 +63,13 @@ export function createSession({
     "Mid-level": "Compare two plausible answers and explain your choice.",
     Senior: "Identify the assumption that matters most and what evidence would change your decision.",
   };
-  const discussion = rounds.flatMap(([title, opening, followUp, rubric]) => [
-    { title, prompt: opening, rubric, kind: "Discussion", minutes: 5 },
-    { title: title + " follow-up", prompt: followUp + " " + followUpDepth[level], rubric, kind: "Follow-up", minutes: 5 },
-  ]);
+  const discussion = rounds.flatMap(([title, opening, followUp, rubric]) => {
+    const id = "oral-" + slugId(title);
+    return [
+      { id, title, prompt: opening, rubric, kind: "Discussion", minutes: 5 },
+      { id: id + "-follow-up", title: title + " follow-up", prompt: followUp + " " + followUpDepth[level], rubric, kind: "Follow-up", minutes: 5 },
+    ];
+  });
   const practical = ordered.slice(0, 4).map(item => ({ ...item, kind: "Practical", minutes: 20 }));
   const durationMs = SESSION_MINUTES * 60_000;
   return {

@@ -192,3 +192,22 @@ test("liveSpentMs adds the open stretch to saved time", () => {
   assert.equal(liveSpentMs(1000, 2000, 5000), 4000);
   assert.equal(liveSpentMs(undefined, 6000, 5000), 0);
 });
+
+test("session items carry stable unique ids, with follow-ups suffixed", async () => {
+  const { questions } = await import("../public/bank.mjs");
+  const session = createSession({
+    track: "coding",
+    level: "Senior",
+    cases: questions("coding", "Senior"),
+    attempt: 0,
+    now: 0,
+  });
+  const discussion = session.questions.filter(q => q.kind === "Discussion");
+  const followUps = session.questions.filter(q => q.kind === "Follow-up");
+  assert.equal(discussion.length, 4);
+  assert.equal(followUps.length, 4);
+  assert.ok(discussion.every(q => /^oral-[a-z0-9-]+$/.test(q.id)));
+  assert.ok(followUps.every(q => q.id.endsWith("-follow-up")));
+  assert.equal(session.questions.length, 12);
+  assert.equal(new Set(session.questions.map(q => q.id)).size, 12);
+});
