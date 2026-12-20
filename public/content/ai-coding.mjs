@@ -187,7 +187,7 @@ export default {
         ],
         Senior: [
           "Held-out evaluation set: run each of the 600 tests 1,000 times under CPU limited to 25 percent, with a scheduler that adds random delays. The assistant never sees this load profile. Operational failure: production timers use the wall clock, and a time correction of 2 seconds fires every pending timeout at once, so ten thousand operations can fail together.",
-          "Release criteria: 0 failures in 600,000 runs under the limited CPU, suite time down by at least the sum of the sleeps, and a monotonic clock in production timers. After merge, the flake rate must stay below 0.1 percent over 2,000 CI runs, which allows at most 2 failures. Rollback criteria: more than 2 flakes in 2,000 runs, or a production timeout rate that moves by more than 5 percent in 24 hours. Rollback is reverting the clock change in the timer module.",
+          "Release criteria: 0 failures in 600,000 runs under the limited CPU, suite time down by at least the sum of the sleeps, and a monotonic clock in production timers. After merge, the flake rate must be at most 0.1 percent over 2,000 CI runs, which allows at most 2 failures. Rollback criteria: more than 2 flakes in 2,000 runs, or a production timeout rate that moves by more than 5 percent in 24 hours. Rollback is reverting the clock change in the timer module.",
         ],
       },
     },
@@ -667,7 +667,7 @@ export default {
         ],
         Senior: [
           "At 1 failure in 200 runs across 5,000 tests, a suite run has about 25 failures on average if every test were equally flaky, which would make nearly every run red. In practice a few tests cause most failures, so sort tests by failure count over 1,000 runs and look at the top 20. Hold back an unseen stress profile of CPU limited to 25 percent.",
-          "Verification: after the fix, 0 failures in 1,000 runs under the stress profile for each changed test. Release criteria: suite flake rate under 0.1 percent over 2,000 runs, which is at most 2 failures, and the run time not worse by more than 5 percent. Roll back if flakes exceed that, by reverting the change to the single test, and keep a quarantine list with an owner and a 14-day expiry.",
+          "Verification: after the fix, 0 failures in 1,000 runs under the stress profile for each changed test. Release criteria: suite flake rate at most 0.1 percent over 2,000 runs, which is at most 2 failures, and the run time not worse by more than 5 percent. Roll back if flakes exceed that, by reverting the change to the single test, and keep a quarantine list with an owner and a 14-day expiry.",
         ],
       },
       followUpAnswer: {

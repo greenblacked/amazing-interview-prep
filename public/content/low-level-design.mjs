@@ -106,7 +106,7 @@ export default {
           "Invariant: at any time a name has at most one live lease and tokens for a name only increase. State transition test: A acquires at 0 with ttl 1000 and gets token 1. At 1000 B acquires and gets token 2. A then calls release with token 1, which must return false and leave B’s lease untouched. Add the boundary check that acquire at 999 returns null.",
         ],
         Senior: [
-          "Keep release(name) as a shim and add release(lease). The shim looks up the token this caller last received for that name and calls the token version, so it returns false when the caller has been replaced. Log every shim call, so the 40 call sites can be found and moved. Memory is small: 100,000 leases at about 100 bytes each is 10 MB. Expire lazily on acquire, plus a sweep every second that removes entries whose expiry has passed, so the map does not keep dead names forever.",
+          "Keep release(name) as a shim and add release(lease). The shim looks up the token issued to the calling holder (the holder id the old acquire already took, or the calling thread) for that name and calls the token version, so it returns false when that holder has been replaced. Log every shim call, so the 40 call sites can be found and moved. Memory is small: 100,000 leases at about 100 bytes each is 10 MB. Expire lazily on acquire, plus a sweep every second that removes entries whose expiry has passed, so the map does not keep dead names forever.",
           "Hazards: wall-clock jumps must not extend or shorten leases, so inject a monotonic clock. Renewal racing expiry is the main race: a renew at exactly the expiry time must fail. Expiry callbacks run after the lock is released, so a callback that calls acquire cannot deadlock. At 2,000 acquires per second a single lock is held for microseconds, so contention is low.",
           "Failure interleaving test: A’s renew and B’s acquire both arrive at the expiry time, and a scheduler runs them in each order. In both orders exactly one of them holds the lease afterwards, and A never holds it together with B. Second test: the sweep reads an expired entry, B acquires it, and the sweep then removes it. B’s lease must survive, so the sweep removes only when the token still matches.",
         ],
@@ -430,7 +430,7 @@ export default {
       },
       followUpAnswer: {
         Junior: [
-          "Concrete example: the text is “ab”. Insert “c” gives “abc”, then undo returns “ab”, and the redo list holds the insert. Now insert “z”. The new text is “abz”, and the old redo entry for “c” is discarded, because applying it at position 2 would produce “abzc”, a state the user never saw. After that, redo does nothing.",
+          "Concrete example: the text is “ab”. Insert “c” gives “abc”, then undo returns “ab”, and the redo list holds the insert. Now insert “z”. The new text is “abz”, and the old redo entry for “c” is discarded, because applying it at position 2 would produce “abcz”, a state the user never saw. After that, redo does nothing.",
         ],
         "Mid-level": [
           "Two plausible answers are to clear the redo list on a new edit, or to keep it as a branch in a history tree. Clearing is simple and matches what users of most editors expect. A tree keeps every state reachable but needs a way to show and choose branches. I choose clearing, because the requirement is linear undo. If users later ask to recover a discarded branch, I would add the tree as a separate feature.",
