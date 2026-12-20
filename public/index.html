@@ -10,7 +10,7 @@
       name="description"
       content="A focused interview practice studio for deliberate, two-hour preparation sessions."
     />
-    <title>Amazing Interview Prep — Practice Studio</title>
+    <title>Amazing Interview Prep · Practice Studio</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
     <script type="module" src="/app.mjs"></script>
@@ -122,11 +122,13 @@
               <span id="session-level-label"></span>
               <span class="meta-pill">Session <b id="attempt-number"></b></span>
             </div>
-            <div id="timer-wrap" class="timer-wrap" data-pace="steady">
-              <span class="pace-lamp" aria-hidden="true"></span>
-              <span id="pace-label" class="pace-label">On pace</span>
-              <span id="timer-label" class="timer-label">Time left</span>
-              <strong id="timer" aria-live="off">02:00:00</strong>
+            <div class="clock-wrap">
+              <div id="timer-wrap" class="timer-wrap" data-pace="steady">
+                <span class="pace-lamp" aria-hidden="true"></span>
+                <span id="pace-label" class="pace-label">On pace</span>
+                <span id="timer-label" class="timer-label">Time left</span>
+                <strong id="timer" aria-live="off">02:00:00</strong>
+              </div>
               <button id="pause-button" type="button" class="button button-quiet button-compact">Pause clock</button>
             </div>
           </div>

@@ -212,7 +212,7 @@ export function liveSpentMs(spentMs, enteredAt, now) {
 }
 
 /** The title of the page outside a session; matches the title in index.html. */
-export const APP_TITLE = "Amazing Interview Prep — Practice Studio";
+export const APP_TITLE = "Amazing Interview Prep · Practice Studio";
 /** Minutes left at which the time warnings fire, largest first. */
 export const WARNING_MINUTES = Object.freeze([30, 10, 5, 1]);
 const SUFFIX = " · Amazing Interview Prep";

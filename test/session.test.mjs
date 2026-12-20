@@ -411,7 +411,7 @@ test("documentTitle shows the time left, pause state and view", () => {
   assert.equal(documentTitle("time-up"), `Time is up${TITLE_SUFFIX}`);
   assert.equal(documentTitle("finish"), `Session complete${TITLE_SUFFIX}`);
   assert.equal(documentTitle("welcome"), APP_TITLE);
-  assert.equal(APP_TITLE, "Amazing Interview Prep — Practice Studio");
+  assert.equal(APP_TITLE, "Amazing Interview Prep · Practice Studio");
 });
 
 test("leaveHint describes what happens to the clock", () => {

@@ -169,7 +169,7 @@ function activeTrackObject() {
 function renderSelectors() {
   const trackGrid = $("#track-grid");
   trackGrid.replaceChildren();
-  tracks.forEach((track, index) => {
+  tracks.forEach((track) => {
     const button = document.createElement("button");
     button.className = "track-option";
     button.type = "button";
@@ -181,11 +181,7 @@ function renderSelectors() {
     title.textContent = track.name;
     const small = document.createElement("small");
     small.textContent = trackTag(track.slug);
-    const glyph = document.createElement("span");
-    glyph.className = "track-glyph";
-    glyph.setAttribute("aria-hidden", "true");
-    glyph.textContent = String(index + 1).padStart(2, "0");
-    button.append(title, small, glyph);
+    button.append(title, small);
     button.addEventListener("click", () => {
       activeTrack = track.slug;
       rememberActive();
@@ -406,6 +402,8 @@ function confirmAction({ title, text, accept = "Confirm", cancel = "Cancel", ext
   $("#confirm-text").textContent = text;
   acceptButton.textContent = accept;
   acceptButton.className = danger ? "button button-danger" : "button button-primary";
+  if (danger) dialog.dataset.tone = "danger";
+  else delete dialog.dataset.tone;
   cancelButton.textContent = cancel;
   extraButton.textContent = extra;
   extraButton.hidden = !extra;
@@ -448,9 +446,9 @@ async function startNewSession(record) {
     const tail = "Replacing it deletes its notes, scores and self-review from this browser. This can’t be undone.";
     const time = formatDuration(remainingMs(unfinished));
     let text;
-    if (!isTimed(unfinished)) text = `Your untimed ${name} · ${activeLevel} session is still open. ${tail}`;
-    else if (isPaused(unfinished)) text = `Your ${name} · ${activeLevel} session is paused with ${time} left. ${tail}`;
-    else text = `Your ${name} · ${activeLevel} session has ${time} left. ${tail}`;
+    if (!isTimed(unfinished)) text = `Your untimed ${activeLevel} ${name} session is still open. ${tail}`;
+    else if (isPaused(unfinished)) text = `Your ${activeLevel} ${name} session is paused with ${time} left. ${tail}`;
+    else text = `Your ${activeLevel} ${name} session has ${time} left. ${tail}`;
     const choice = await confirmAction({
       title: "Replace your unfinished session?",
       text,
@@ -756,9 +754,9 @@ function updateQuestionHint() {
   const allowance = q.minutes > 0 ? q.minutes : QUESTION_MINUTES;
   const ms = liveSpentMs(q.spentMs, enteredAt, Date.now());
   const hint = $("#question-time-hint");
-  const text = `About ${allowance} min suggested · ${formatClock(ms)} used`;
-  if (hint.textContent !== text) hint.textContent = text;
   const over = isOverTime(ms, allowance);
+  const text = `About ${allowance} min suggested · ${formatClock(ms)} used${over ? " · over time" : ""}`;
+  if (hint.textContent !== text) hint.textContent = text;
   hint.classList.toggle("over", over);
   const bar = $("#question-time-progress");
   const max = allowance * 60;
@@ -899,7 +897,10 @@ function updateTimer() {
   const threshold = warningThreshold(ms);
   if (threshold !== lastWarning) {
     lastWarning = threshold;
-    $("#time-warning").textContent = warningText(threshold);
+    const warning = $("#time-warning");
+    warning.textContent = warningText(threshold);
+    if (threshold === null) delete warning.dataset.tone;
+    else warning.dataset.tone = threshold >= 10 ? "notice" : "urgent";
   }
   setTitle(documentTitle("session", { ms, paused }));
   updateQuestionHint();
@@ -1155,7 +1156,7 @@ function showHistory(track, level, statusText = "", focusTarget = null) {
     if (info.archived && typeof info.id === "string") {
       const view = document.createElement("button");
       view.type = "button";
-      view.className = "button button-quiet history-view-button";
+      view.className = "button button-quiet button-compact history-view-button";
       view.textContent = "View";
       view.setAttribute("aria-label", `View ${noun}${ariaDate(info.date)}`);
       view.addEventListener("click", () => {
@@ -1168,7 +1169,7 @@ function showHistory(track, level, statusText = "", focusTarget = null) {
     if (typeof info.id === "string") {
       const remove = document.createElement("button");
       remove.type = "button";
-      remove.className = "text-button history-delete";
+      remove.className = "button button-quiet button-compact history-delete";
       remove.textContent = "Delete";
       remove.setAttribute("aria-label", `Delete ${noun}${ariaDate(info.date)}`);
       remove.addEventListener("click", () => deleteFromHistory(track, level, info));
