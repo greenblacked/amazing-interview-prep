@@ -52,7 +52,10 @@ function setSaveState(text) {
 
 function persist() {
   const key = recordKey(session.track, session.level);
-  if (persistRecord(localStorage, key, session)) {
+  let saved = false;
+  // Reading the localStorage getter can throw when site data is blocked.
+  try { saved = persistRecord(localStorage, key, session); } catch { saved = false; }
+  if (saved) {
     memoryRecords.delete(key);
     setSaveState("Saved on this device");
   } else {
