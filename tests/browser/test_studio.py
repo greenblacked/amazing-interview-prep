@@ -294,3 +294,61 @@ def test_forced_colors(new_page: NewPage, site_url: str, engine: str) -> None:
     style = page.locator("#time-up").evaluate("(el) => getComputedStyle(el).borderTopStyle")
     assert style != "none", "time-up panel has no visible border in forced colors"
     shot(page, engine, "desktop", "forced-colors", "time-up")
+
+
+def test_phone_clock_strip_stays_in_view(new_page: NewPage, site_url: str, engine: str) -> None:
+    page = new_page(viewport=(320, 640))
+    open_welcome(page, site_url)
+    begin(page, "coding", "Senior")
+    assert page.evaluate(NO_HORIZONTAL_SCROLL)
+
+    position = page.locator("#timer-wrap").evaluate("(el) => getComputedStyle(el).position")
+    assert "sticky" in position
+
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    page.wait_for_function("window.scrollY > 0")
+    box = page.locator("#timer-wrap").bounding_box()
+    assert box is not None
+    assert abs(box["y"]) <= 1, f"clock strip left the top edge: y={box['y']}"
+    assert box["height"] <= 80, f"clock strip too tall: {box['height']}"
+    expect(page.locator("#back-button")).to_have_text("Leave session")
+
+    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(SCREENSHOT_DIR / f"{engine}-phone-small-light-session-scrolled.png"))
+
+
+def test_short_phone_keeps_one_sticky_bar(new_page: NewPage, site_url: str, engine: str) -> None:
+    page = new_page(viewport=(667, 375))
+    open_welcome(page, site_url)
+    begin(page, "coding", "Senior")
+    controls = page.locator(".question-controls").evaluate("(el) => getComputedStyle(el).position")
+    assert controls == "static"
+    timer = page.locator("#timer-wrap").evaluate("(el) => getComputedStyle(el).position")
+    assert "sticky" in timer
+
+
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [(320, 640), (844, 390)],
+    ids=["phone-small", "phone-landscape"],
+)
+def test_help_dialog_fits_small_viewports(
+    new_page: NewPage, site_url: str, engine: str, width: int, height: int
+) -> None:
+    page = new_page(viewport=(width, height))
+    open_welcome(page, site_url)
+    page.click("#help-button")
+    expect(page.locator("#help-dialog")).to_have_attribute("open", "")
+    dialog = page.locator("#help-dialog").bounding_box()
+    assert dialog is not None
+    assert dialog["height"] <= height
+
+    done = page.locator("#help-done")
+    done.scroll_into_view_if_needed()
+    box = done.bounding_box()
+    assert box is not None
+    assert box["y"] >= 0
+    assert box["y"] + box["height"] <= height
+
+    done.click()
+    expect(page.locator("#help-dialog")).not_to_have_attribute("open", "")
