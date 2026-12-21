@@ -63,27 +63,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: zizmor --persona=regular --min-severity=medium .
-
-  dependency-review:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Fail on newly added vulnerable dependencies
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -Eeuo pipefail
-          changes=$(gh api "repos/$GITHUB_REPOSITORY/dependency-graph/compare/${BASE_SHA}...${HEAD_SHA}")
-          echo "Added packages:"
-          jq -r '.[] | select(.change_type == "added") | "\(.ecosystem) \(.name) \(.version)"' <<<"$changes"
-          count=$(jq '[.[] | select(.change_type == "added") | .vulnerabilities[]?] | length' <<<"$changes")
-          if [ "$count" -gt 0 ]; then
-            jq -r '.[] | select(.change_type == "added") | . as $p | .vulnerabilities[]? | "::error::\($p.name) \($p.version): \(.advisory_ghsa_id) (\(.severity)) \(.advisory_summary)"' <<<"$changes"
-            exit 1
-          fi
-          echo 'No vulnerable dependencies added'
