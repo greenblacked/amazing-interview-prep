@@ -529,7 +529,7 @@ test("persistRecord saves without Web Locks and reports a failed write", () => {
 
 test("an untimed session survives a save and reload and a timed legacy session still needs a deadline", () => {
   const storage = memoryStorage();
-  const untimed = { attempt: 0, timed: false, deadlineAt: null, questions: [{}] };
+  const untimed = { attempt: 0, timed: false, deadlineAt: null, questions: [{}], currentIndex: 0 };
   writeRecord(storage, "coding:Senior", untimed);
   assert.deepEqual(readRecord(storage, "coding:Senior").session, untimed);
   const legacy = memoryStorage();
