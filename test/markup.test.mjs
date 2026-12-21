@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { APP_TITLE } from "../public/session.mjs";
 
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+const appSource = readFileSync(new URL("../public/app.mjs", import.meta.url), "utf8");
 
 test("theme-init.js loads before the stylesheet as a plain blocking script", () => {
   const script = html.indexOf('<script src="/theme-init.js"></script>');
@@ -74,4 +76,76 @@ test("dark tokens match between the system query and the manual choice", () => {
   const manual = tokenNames(':root[data-theme="dark"]');
   assert.ok(media.length >= 19);
   assert.deepEqual(media, manual);
+});
+
+test("the page title is the shared app title", () => {
+  assert.equal(html.match(/<title>([^<]*)<\/title>/)[1], APP_TITLE);
+});
+
+test("the clock picker is a labelled radiogroup and the level picker is described", () => {
+  const clock = html.match(/<div\b[^>]*id="clock-picker"[^>]*>/)[0];
+  assert.match(clock, /role="radiogroup"/);
+  assert.match(clock, /aria-labelledby="clock-label"/);
+  assert.match(html, /id="clock-label"/);
+  const level = html.match(/<div\b[^>]*id="level-picker"[^>]*>/)[0];
+  assert.match(level, /aria-describedby="level-description"/);
+  assert.match(html, /id="level-description"/);
+});
+
+test("the leave button is described by the clock hint", () => {
+  const back = html.match(/<button\b[^>]*id="back-button"[^>]*>/)[0];
+  assert.match(back, /aria-describedby="leave-hint"/);
+  assert.match(html, /id="leave-hint"/);
+});
+
+test("the pause button sits in the clock wrap after the timer", () => {
+  const start = html.indexOf('class="clock-wrap"');
+  const end = html.indexOf('<p id="timer-announcer"', start);
+  assert.ok(start !== -1 && end > start);
+  const wrap = html.slice(start, end);
+  const timer = wrap.indexOf('id="timer-wrap"');
+  const pause = wrap.indexOf('id="pause-button"');
+  assert.ok(timer !== -1 && pause !== -1 && timer < pause);
+});
+
+test("the time warning is a status region and the time-up view starts hidden with a focusable heading", () => {
+  assert.match(html, /<p id="time-warning"[^>]*role="status"/);
+  const opening = html.match(/<section id="time-up"[^>]*>/)[0];
+  assert.match(opening, /\bhidden\b/);
+  const start = html.indexOf('<section id="time-up"');
+  const view = html.slice(start, html.indexOf("</section>", start));
+  assert.match(view, /<h2 id="time-up-title" tabindex="-1">/);
+});
+
+test("the per-prompt time bar is decorative and lives in the question controls", () => {
+  const bar = html.match(/<progress\b[^>]*id="question-time-progress"[^>]*>/)[0];
+  assert.match(bar, /aria-hidden="true"/);
+  const controls = html.indexOf('class="question-controls"');
+  const notes = html.indexOf('class="notes-column"');
+  const at = html.indexOf('id="question-time-progress"');
+  assert.ok(controls !== -1 && notes !== -1 && controls < at && at < notes);
+});
+
+test("the stylesheet keeps the new tokens, the ring and the text-size guard", () => {
+  const root = tokenNames(":root");
+  assert.ok(root.includes("--danger"));
+  assert.ok(root.includes("--fs-xs"));
+  assert.ok(!css.includes(".track-glyph"));
+  assert.ok(!appSource.includes("track-glyph"));
+  const start = css.indexOf("@media (pointer: coarse) {");
+  assert.ok(start !== -1);
+  const coarse = css.slice(start, css.indexOf("\n}\n", start));
+  assert.doesNotMatch(coarse, /\.track-option/);
+  assert.match(coarse, /\.theme-option/);
+  assert.ok(css.includes("max(16px"));
+});
+
+test("scripts never use inline styles or HTML strings", () => {
+  const dir = new URL("../public/", import.meta.url);
+  const files = readdirSync(dir).filter(name => name.endsWith(".mjs"));
+  assert.ok(files.includes("app.mjs"));
+  for (const name of files) {
+    const source = readFileSync(new URL(name, dir), "utf8");
+    assert.doesNotMatch(source, /\.style\b|innerHTML|insertAdjacentHTML/, name);
+  }
 });
