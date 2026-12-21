@@ -6,6 +6,7 @@ import {
   examplesFor,
   levels,
   levelSummaries,
+  practiceAnswer,
   questions,
   tracks,
 } from "../public/bank.mjs";
@@ -49,7 +50,6 @@ test("each new practice case has a stable, separately revealed answer at every l
 });
 
 const EM = "engineering-management";
-const MID_NOTE = "This answer is pitched at about the Mid-level bar.";
 
 test("every pool item and oral round has a stable, unique id", () => {
   for (const { slug } of tracks) {
@@ -94,7 +94,8 @@ test("every engineering management row has a two-paragraph answer at every level
   const rounds = discussionRounds(EM);
   const withAnswers = rounds.filter(round =>
     answerFor(EM, { roundId: round.id, title: round.title, kind: "Discussion" }, "Mid-level"));
-  assert.deepEqual(withAnswers.map(round => round.id), ["oral-strategy"]);
+  assert.deepEqual(withAnswers.map(round => round.id), rounds.map(round => round.id));
+  assert.equal(withAnswers.length, 12);
 });
 
 test("the Strategy round resolves by round id in every session", () => {
@@ -110,7 +111,7 @@ test("the Strategy round resolves by round id in every session", () => {
         const examples = examplesFor(EM, item);
         if (item.roundId !== "oral-strategy") {
           assert.deepEqual(examples, []);
-          assert.equal(answerFor(EM, item, level), undefined);
+          assert.ok(answerFor(EM, item, level), `${level} / ${item.id}`);
         }
       }
       const discussion = spoken.find(item => item.roundId === "oral-strategy" && item.kind === "Discussion");
@@ -162,7 +163,7 @@ test("sessions saved before ids existed still find their answers", () => {
     { id: "coding-Mid-level-9", title: "Round-trip an ordered binary tree", kind: "Practical" },
     "Mid-level",
   );
-  assert.deepEqual(practical.paragraphs, practiceCases.coding[0].answer);
+  assert.deepEqual(practical.paragraphs, practiceAnswer("coding", "tree-round-trip", "Mid-level"));
   const row = answerFor(EM, { id: "engineering-management-Junior-8", title: "Budget reduction" }, "Junior");
   assert.ok(row);
   assert.equal(answerFor("coding", { title: "No such title", kind: "Practical" }, "Junior"), undefined);
@@ -179,11 +180,11 @@ test("practice case answers resolve through answerFor", () => {
   for (const [track, cases] of Object.entries(practiceCases))
     for (const item of cases) {
       const answer = answerFor(track, { id: item.id, title: item.title, kind: "Practical" }, "Senior");
-      assert.deepEqual(answer.paragraphs, item.answer);
+      assert.deepEqual(answer.paragraphs, practiceAnswer(track, item.id, "Senior"));
     }
 });
 
-test("level framing gives one distinct summary per level and a short note per answer", () => {
+test("level framing gives one distinct summary per level and a different answer per level", () => {
   assert.deepEqual(Object.keys(levelSummaries), levels);
   const summaries = Object.values(levelSummaries);
   assert.ok(summaries.every(text => text.trim()));
@@ -198,19 +199,20 @@ test("level framing gives one distinct summary per level and a short note per an
     "ai-coding": { id: "repair-rating-aggregate", title: "Review a generated ratings fix", kind: "Practical" },
   };
   for (const { slug } of tracks) {
-    const notes = levels.map(level => answerFor(slug, probes[slug], level).levelNote);
-    for (const note of notes) {
-      assert.ok(note.trim() && note.length < 160, `${slug}: ${note}`);
-      assert.ok(note.startsWith(MID_NOTE), slug);
+    const answers = levels.map(level => answerFor(slug, probes[slug], level));
+    for (const answer of answers) {
+      assert.ok(answer && answer.paragraphs.length > 0, slug);
+      assert.equal(Object.hasOwn(answer, "levelNote"), false, slug);
     }
-    assert.equal(notes[1], MID_NOTE);
-    assert.equal(new Set(notes).size, 3, slug);
-    assert.equal(answerFor(slug, probes[slug]).levelNote, "");
-    assert.equal(answerFor(slug, probes[slug], "Principal").levelNote, "");
+    const texts = answers.map(answer => answer.paragraphs.join("\n"));
+    assert.equal(new Set(texts).size, 3, slug);
   }
   for (const level of levels) {
-    assert.equal(answerFor(EM, { title: "Strategy", kind: "Discussion" }, level).levelNote, "");
-    assert.equal(answerFor(EM, { title: "Strategy follow-up", kind: "Follow-up" }, level).levelNote, "");
+    const strategy = answerFor(EM, { title: "Strategy", kind: "Discussion" }, level);
+    const followUp = answerFor(EM, { title: "Strategy follow-up", kind: "Follow-up" }, level);
+    assert.ok(strategy && followUp, level);
+    assert.equal(Object.hasOwn(strategy, "levelNote"), false, level);
+    assert.equal(Object.hasOwn(followUp, "levelNote"), false, level);
   }
 });
 

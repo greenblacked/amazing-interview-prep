@@ -8,7 +8,8 @@ The five technical formats follow the [Tech OA & Interview Questions collection]
 
 Practice runs as a loop of brief, attempt, score and debrief. Before you start, a prep sheet for your track and level shows what interviewers listen for, the shape of a good answer, common misses and the bar for the level, plus your recent results at that level. During the session:
 
-- Where a model answer exists, the studio asks you to try the prompt first. Revealing it without notes is allowed but flagged in the debrief.
+- Every prompt, spoken and practical, has a model answer written for the chosen level, and the studio asks you to try first. Revealing it without notes is allowed but flagged in the debrief.
+- A System, Light or Dark switch in the header sets the color theme. The choice is stored in this browser under `interview:theme`.
 - Each prompt has a 0 to 2 scorecard (Missed, Partly, Clearly) against criteria for the track (a score can be cleared). Every prompt shows a suggested time and a bar for the time used, which changes when you pass it.
 - The two-hour clock keeps running when you switch tabs or leave the session. Leave session shows whether the clock keeps running, is paused or untimed. Use Pause clock for a break and Resume clock to continue from the time left, even after a reload in browsers that can save sessions. Choose Untimed before you begin to practice with no deadline, and the clock counts the time you practice instead.
 - The studio warns at 30, 10, 5 and 1 minutes left, and the tab title shows the time left. When time runs out the notes become read-only and View debrief opens the debrief.

@@ -6,7 +6,7 @@ Search existing issues first. For a session bug, include the track, level, brows
 
 ## Contribute an interview question
 
-The question bank lives in `public/bank.mjs`. For discussion rounds, write an opening question, a follow-up that challenges the answer, and criteria an interviewer can observe. For practical cases, provide enough constraints for a candidate to attempt the exercise in 20 minutes. Use original wording and cite any public inspiration in the PR. Keep confidential interview material out of submissions. Prep sheets and scoring criteria live in `public/prep.mjs`, and the tests in `test/prep.test.mjs` check that every track and level is covered.
+The question bank lives in `public/bank.mjs`. For discussion rounds, write an opening question, a follow-up that challenges the answer, and criteria an interviewer can observe. For practical cases, provide enough constraints for a candidate to attempt the exercise in 20 minutes. Use original wording and cite any public inspiration in the PR. Keep confidential interview material out of submissions. Prep sheets and scoring criteria live in `public/prep.mjs`, and the tests in `test/prep.test.mjs` check that every track and level is covered. Level-specific openings and model answers live in `public/content/<track>.mjs`, keyed by the slug of the bank row title (or the practice-case id) and by `oral-<slug>` for discussion rounds. Every entry needs all three levels, and `test/content.test.mjs` checks the shape and coverage.
 
 ## Submit and verify a change
 

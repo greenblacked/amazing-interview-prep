@@ -57,7 +57,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --paper: #111713;
     --surface: #19211c;
     --surface-2: #222c26;
@@ -81,6 +81,36 @@
     --mark-ink: var(--ink);
     --mark-signal: var(--signal);
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #111713;
+  --surface: #19211c;
+  --surface-2: #222c26;
+  --ink: #e9ecdf;
+  --muted: #a9b1a3;
+  --line: #2e3832;
+  --control: #6f7b72;
+  --accent: #86bb98;
+  --accent-ink: #111713;
+  --accent-soft: #1f3328;
+  --signal: #cfe05f;
+  --rule: #34443a;
+  --margin: #8a4436;
+  --urgent: #f2917a;
+  --urgent-soft: #3a1f19;
+  --amber: #e5b552;
+  --amber-soft: #33291a;
+  --focus: #8cc2ff;
+  --shadow: 0 1px 0 var(--line), 0 18px 40px -24px rgb(0 0 0 / 0.5);
+  --mark-bg: var(--surface-2);
+  --mark-ink: var(--ink);
+  --mark-signal: var(--signal);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 /* ---------- Base ---------- */
@@ -210,6 +240,7 @@ main {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--s4);
@@ -219,8 +250,41 @@ main {
 
 .topbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s3);
+}
+
+.theme-switch {
+  display: inline-flex;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.theme-option {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: var(--s1) var(--s3);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.theme-option + .theme-option {
+  border-inline-start: 1px solid var(--control);
+}
+
+.theme-option[aria-checked="true"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.theme-option:focus-visible {
+  outline-offset: -3px;
 }
 
 .wordmark {
@@ -1265,7 +1329,7 @@ dialog[open] {
   gap: var(--s3);
 }
 
-.rail-heading h2 {
+.rail-heading .rail-title {
   font-family: var(--serif);
   font-size: var(--fs-md);
 }
@@ -1382,14 +1446,6 @@ dialog[open] {
 .prompt-examples li {
   overflow-wrap: break-word;
   margin-top: var(--s2);
-}
-
-.answer-level-note {
-  margin-top: var(--s3);
-  padding-top: var(--s2);
-  border-top: 1px dashed var(--line);
-  font-size: var(--fs-xs);
-  color: var(--muted);
 }
 
 .answer-gate {
@@ -2004,6 +2060,10 @@ dialog[open] {
     display: none;
   }
 
+  .theme-option {
+    padding-inline: var(--s2);
+  }
+
   .nav-label {
     display: none;
   }
@@ -2210,6 +2270,11 @@ dialog[open] {
     text-decoration: underline;
   }
 
+  .theme-option[aria-checked="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+
   .track-option[aria-checked="true"] {
     outline: 3px solid Highlight;
     outline-offset: 2px;
@@ -2219,6 +2284,12 @@ dialog[open] {
   .level-option[aria-checked="true"] {
     outline: 3px solid Highlight;
     outline-offset: -4px;
+  }
+
+  .theme-option:focus-visible,
+  .theme-option[aria-checked="true"]:focus-visible {
+    outline: 3px double CanvasText;
+    outline-offset: -5px;
   }
 
   .level-option:focus-visible,
@@ -2317,6 +2388,35 @@ dialog[open] {
 
 /* ---------- Print ---------- */
 @media print {
+  /* Print is always light paper, whatever theme is on screen. */
+  :root,
+  :root[data-theme="dark"],
+  :root:not([data-theme="light"]) {
+    color-scheme: light;
+    --paper: #f3efe4;
+    --surface: #fffcf5;
+    --surface-2: #e9e4d6;
+    --ink: #1c2320;
+    --muted: #575e55;
+    --line: #d6d0bf;
+    --control: #7b8377;
+    --accent: #2c5640;
+    --accent-ink: #ffffff;
+    --accent-soft: #e3ead9;
+    --signal: #d6e35a;
+    --rule: #c3cfdb;
+    --margin: #e2a395;
+    --urgent: #a63a26;
+    --urgent-soft: #fbe6df;
+    --amber: #7a5200;
+    --amber-soft: #f6ebd2;
+    --focus: #1f5fa8;
+    --shadow: none;
+    --mark-bg: var(--accent);
+    --mark-ink: var(--accent-ink);
+    --mark-signal: var(--signal);
+  }
+
   .topbar,
   .question-rail,
   .question-controls,

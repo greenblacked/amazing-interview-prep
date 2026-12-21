@@ -54,6 +54,12 @@ Object.defineProperty(Navigator.prototype, "locks", { get: () => undefined, conf
 
 FIELDS = ("#notes-input", "#strengths-input", "#improve-input", "#confidence-select")
 
+DARK_PAPER = "rgb(17, 23, 19)"
+LIGHT_PAPER = "rgb(243, 239, 228)"
+PAPER = "getComputedStyle(document.body).backgroundColor"
+HAS_THEME = "document.documentElement.hasAttribute('data-theme')"
+STORED_THEME = "window.localStorage.getItem('interview:theme')"
+
 
 def shot(page: Page, engine: str, viewport: str, scheme: str, step: str) -> None:
     SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
@@ -360,3 +366,75 @@ def test_help_dialog_fits_small_viewports(
 
     done.click()
     expect(page.locator("#help-dialog")).not_to_have_attribute("open", "")
+
+
+def test_theme_switch_applies_and_persists(new_page: NewPage, site_url: str, engine: str) -> None:
+    page = new_page(color_scheme="light")
+    open_welcome(page, site_url)
+    system = page.locator('[data-theme-choice="system"]')
+    dark = page.locator('[data-theme-choice="dark"]')
+    expect(system).to_have_attribute("aria-checked", "true")
+    assert page.evaluate(HAS_THEME) is False
+
+    dark.click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(dark).to_have_attribute("aria-checked", "true")
+    expect(system).to_have_attribute("aria-checked", "false")
+    assert page.evaluate(PAPER) == DARK_PAPER
+    assert page.evaluate(STORED_THEME) == "dark"
+    expect(page.locator("#theme-color-light")).to_have_attribute("content", "#111713")
+
+    page.reload()
+    expect(page.locator("#welcome-view")).to_be_visible()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(page.locator('[data-theme-choice="dark"]')).to_have_attribute("aria-checked", "true")
+
+    page.locator('[data-theme-choice="dark"]').focus()
+    page.keyboard.press("Home")
+    expect(page.locator('[data-theme-choice="system"]')).to_be_focused()
+    expect(page.locator('[data-theme-choice="system"]')).to_have_attribute("aria-checked", "true")
+    assert page.evaluate(HAS_THEME) is False
+    assert page.evaluate(STORED_THEME) is None
+
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+
+
+def test_manual_light_overrides_dark_system(new_page: NewPage, site_url: str, engine: str) -> None:
+    page = new_page(color_scheme="dark")
+    open_welcome(page, site_url)
+    assert page.evaluate(PAPER) == DARK_PAPER
+
+    page.click('[data-theme-choice="light"]')
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+    assert page.evaluate(PAPER) == LIGHT_PAPER
+
+
+def test_theme_switch_fits_phone_and_themes_clock_strip(
+    new_page: NewPage, site_url: str, engine: str
+) -> None:
+    page = new_page(viewport=(320, 640))
+    open_welcome(page, site_url)
+    assert page.evaluate(NO_HORIZONTAL_SCROLL)
+    for selector in (
+        '[data-theme-choice="system"]',
+        '[data-theme-choice="light"]',
+        '[data-theme-choice="dark"]',
+        "#help-button",
+    ):
+        box = page.locator(selector).bounding_box()
+        assert box is not None, selector
+        assert box["width"] >= 44, f"{selector} too narrow: {box['width']}"
+        assert box["height"] >= 44, f"{selector} too short: {box['height']}"
+        assert box["x"] >= 0, f"{selector} starts off screen: {box['x']}"
+        assert box["x"] + box["width"] <= 320, f"{selector} overflows: {box['x'] + box['width']}"
+
+    page.click('[data-theme-choice="dark"]')
+    begin(page, "coding", "Senior")
+    assert page.evaluate(NO_HORIZONTAL_SCROLL)
+    timer = page.locator("#timer-wrap")
+    assert "sticky" in timer.evaluate("(el) => getComputedStyle(el).position")
+    assert timer.evaluate("(el) => getComputedStyle(el).backgroundColor") == DARK_PAPER
+
+    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(SCREENSHOT_DIR / f"{engine}-phone-small-dark-manual-session.png"))

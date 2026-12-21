@@ -4,14 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f3efe4" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#111713" media="(prefers-color-scheme: dark)" />
+    <meta id="theme-color-light" name="theme-color" content="#f3efe4" media="(prefers-color-scheme: light)" />
+    <meta id="theme-color-dark" name="theme-color" content="#111713" media="(prefers-color-scheme: dark)" />
     <meta
       name="description"
       content="A focused interview practice studio for deliberate, two-hour preparation sessions."
     />
     <title>Amazing Interview Prep · Practice Studio</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script src="/theme-init.js"></script>
     <link rel="stylesheet" href="/styles.css" />
     <script type="module" src="/app.mjs"></script>
   </head>
@@ -25,6 +26,11 @@
         </a>
         <div class="topbar-right">
           <span class="local-status">Notes stay on this device</span>
+          <div class="theme-switch" role="radiogroup" aria-label="Color theme">
+            <button type="button" class="theme-option" role="radio" aria-checked="true" tabindex="0" data-theme-choice="system">System</button>
+            <button type="button" class="theme-option" role="radio" aria-checked="false" tabindex="-1" data-theme-choice="light">Light</button>
+            <button type="button" class="theme-option" role="radio" aria-checked="false" tabindex="-1" data-theme-choice="dark">Dark</button>
+          </div>
           <button
             class="icon-button"
             id="help-button"
@@ -153,7 +159,7 @@
           <div class="workspace">
             <aside class="question-rail" aria-label="Session questions">
               <div class="rail-heading">
-                <h2 id="agenda-heading">Interview agenda</h2>
+                <p id="agenda-heading" class="rail-title">Interview agenda</p>
                 <span id="progress-count" class="progress-count">01 / 12</span>
               </div>
               <progress id="question-progress" class="question-progress" aria-label="Position in interview" max="12" value="1"></progress>
@@ -197,7 +203,15 @@
                 </details>
               </div>
             </section>
-            <aside class="notes-column">
+            <div class="question-controls">
+              <button id="previous-button" class="button button-quiet">Previous</button>
+              <div class="control-right">
+                <span id="question-time-hint">About 20 min suggested</span>
+                <progress id="question-time-progress" class="question-time-progress" max="1200" value="0" aria-hidden="true"></progress>
+                <button id="next-button" class="button button-primary">Next prompt</button>
+              </div>
+            </div>
+            <aside class="notes-column" aria-label="Notes and scorecard">
               <div class="notes-card">
                 <div class="notes-head">
                   <h2>Your notes</h2>
@@ -255,19 +269,11 @@
                 </div>
               </details>
             </aside>
-            <div class="question-controls">
-              <button id="previous-button" class="button button-quiet">Previous</button>
-              <div class="control-right">
-                <span id="question-time-hint">About 20 min suggested</span>
-                <progress id="question-time-progress" class="question-time-progress" max="1200" value="0" aria-hidden="true"></progress>
-                <button id="next-button" class="button button-primary">Next prompt</button>
-              </div>
-            </div>
           </div>
         </section>
         <section id="finish-view" class="finish-view" data-mode="live" hidden>
           <div class="finish-card">
-            <h1 id="finish-title" tabindex="-1">Session<br /><em>complete.</em></h1>
+            <h1 tabindex="-1" aria-describedby="finish-summary" id="finish-title">Session<br /><em>complete.</em></h1>
             <p id="finish-summary" class="finish-summary"></p>
             <div class="finish-stats" id="finish-stats"></div>
             <p id="archive-status" class="archive-status" role="status"></p>

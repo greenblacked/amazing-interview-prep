@@ -182,7 +182,9 @@ deploy_production() {
 deploy_preview() {
   local environment=$1 url
   output=$(mktemp)
-  printf '\n/*\n  X-Robots-Tag: noindex, nofollow\n' >>public/_headers
+  if ! grep -qx '  X-Robots-Tag: noindex, nofollow' public/_headers; then
+    printf '\n/*\n  X-Robots-Tag: noindex, nofollow\n' >>public/_headers
+  fi
   WRANGLER_OUTPUT_FILE_PATH="$output" "$wrangler" preview --name "$environment" --tag "$revision"
   # shellcheck disable=SC2016
   url=$(jq -ser --arg prefix "https://$environment-$worker." '

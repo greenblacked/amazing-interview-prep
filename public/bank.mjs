@@ -1,6 +1,31 @@
 import { practiceCases } from "./practice-cases.mjs";
+import engineeringManagement from "./content/engineering-management.mjs";
+import coding from "./content/coding.mjs";
+import sql from "./content/sql.mjs";
+import systemDesign from "./content/system-design.mjs";
+import lowLevelDesign from "./content/low-level-design.mjs";
+import aiCoding from "./content/ai-coding.mjs";
 
 export const levels = ["Junior", "Mid-level", "Senior"];
+
+// Level-specific openings and model answers, one module per track.
+const content = {
+  "engineering-management": engineeringManagement,
+  coding,
+  sql,
+  "system-design": systemDesign,
+  "low-level-design": lowLevelDesign,
+  "ai-coding": aiCoding,
+};
+
+export function trackContent(slug) {
+  return Object.hasOwn(content, slug) ? content[slug] : undefined;
+}
+
+/** Stable id for a title: lowercase ASCII words joined by single hyphens. */
+export function slugId(title) {
+  return String(title).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
 
 export const tracks = [
   {
@@ -457,23 +482,25 @@ const expectations = {
   ],
 };
 
-export function kebab(t) {
-  return String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-
 export function questions(slug, level) {
   const tier = levels.indexOf(level);
   if (!Object.hasOwn(bank, slug) || tier < 0)
     throw new RangeError("Unknown interview track or level");
-  const existing = bank[slug].map(([title, scenario, rubric, related]) => ({
-    id: kebab(title),
-    title,
-    prompt: scenario + " " + expectations[slug][tier],
-    rubric,
-    ...(related ? { source: "https://www.fastprep.io/" + related } : {}),
-  }));
+  const practical = content[slug].practical;
+  const opening = (id, fallback) =>
+    (Object.hasOwn(practical, id) ? practical[id].opening?.[level] : undefined) ?? fallback;
+  const existing = bank[slug].map(([title, scenario, rubric, related]) => {
+    const id = slugId(title);
+    return {
+      id,
+      title,
+      prompt: opening(id, scenario) + " " + expectations[slug][tier],
+      rubric,
+      ...(related ? { source: "https://www.fastprep.io/" + related } : {}),
+    };
+  });
   const extra = (practiceCases[slug] ?? []).map(({ id, title, prompt, rubric }) => ({
-    id, title, prompt: prompt + " " + expectations[slug][tier], rubric,
+    id, title, prompt: opening(id, prompt) + " " + expectations[slug][tier], rubric,
   }));
   return [...existing, ...extra];
 }
@@ -484,120 +511,40 @@ export const levelSummaries = Object.freeze({
   Senior: "Lead under ambiguity: name the deciding assumption, plan for scale and failure, and set review criteria.",
 });
 
-const MID_NOTE = "This answer is pitched at about the Mid-level bar.";
+const FOLLOW_UP_SUFFIX = "-follow-up";
 
-// One sentence per track and level, shown with a model answer.
-const answerLevelNotes = {
+// Example scenarios shown with a spoken round's opening question, keyed by track and round id.
+const oralExamples = {
   "engineering-management": {
-    Junior: MID_NOTE + " At Junior level, role-play the opening and agree one next step within your authority.",
-    "Mid-level": MID_NOTE,
-    Senior: MID_NOTE + " At Senior level, add escalation thresholds and a thirty-day outcome review across teams.",
-  },
-  coding: {
-    Junior: MID_NOTE + " At Junior level, a hand-worked example, a clear baseline and one boundary test are enough.",
-    "Mid-level": MID_NOTE,
-    Senior: MID_NOTE + " At Senior level, add an invariant proof and the limiting resource at ten million elements.",
-  },
-  sql: {
-    Junior: MID_NOTE + " At Junior level, a correct query and a three-row example predicted by hand are enough.",
-    "Mid-level": MID_NOTE,
-    Senior: MID_NOTE + " At Senior level, add an index or partition plan for a billion rows and a skew check.",
-  },
-  "system-design": {
-    Junior: MID_NOTE + " At Junior level, a minimal deployment and one traced request with a failed dependency are enough.",
-    "Mid-level": MID_NOTE,
-    Senior: MID_NOTE + " At Senior level, add a regional failure in a tenfold spike, with loss, recovery time and a rollback signal.",
-  },
-  "low-level-design": {
-    Junior: MID_NOTE + " At Junior level, method signatures and traces of one valid and one invalid use are enough.",
-    "Mid-level": MID_NOTE,
-    Senior: MID_NOTE + " At Senior level, add safe API evolution for existing callers and a failure interleaving test.",
-  },
-  "ai-coding": {
-    Junior: MID_NOTE + " At Junior level, a clear instruction and checking one accepted and one rejected input are enough.",
-    "Mid-level": MID_NOTE,
-    Senior: MID_NOTE + " At Senior level, add a held-out evaluation set, an operational failure and rollback criteria.",
-  },
-};
-
-// Model answers for bank rows, keyed by track and row id (kebab of the title).
-const bankAnswers = {
-  "engineering-management": {
-    "the-release-nobody-owns": [
-      "I would bring both teams and the marketing lead together and name one launch decision owner, the mobile lead, with the release manager as backup. That owner makes the go or no-go call and decides who pulls the rollback. I would write the rollback signal down now, for example crash-free sessions below an agreed percentage in the first hour, so nobody argues about it live.",
-      "Before launch we rehearse the rollback on a staging build and time it, and I confirm the store release can be halted. Afterwards I check that the signal fired in the rehearsal and that the rollback finished inside the agreed time. If the rehearsal fails or runs past the marketing window, I would ask for a staged rollout or a later date rather than launch blind.",
-    ],
-    "feedback-after-an-outage": [
-      "I would hold it in private, soon after the incident review, and open with what I saw: the verification step was skipped and the alert fired twenty minutes later. I would say I assume they meant well, then ask what made the step hard in the moment. I would listen for unclear documentation, time pressure or a missing safeguard before saying anything about expectations.",
-      "Next I would offer a supported rollout, with them driving and a peer alongside, and fix the checklist or tooling gap they described. Success looks like them choosing to deploy again within two weeks and following the step unprompted. If the cause turns out to be a process flaw rather than a habit, I would change the process and treat the feedback as closed.",
-    ],
-    "the-interrupt-queue": [
-      "I would measure first. Two days per engineer each week is forty percent of capacity, so I would show product the tickets behind it, split into customer-blocking issues and routine questions. Then I would propose a rotating triage owner who takes every support request for a week, so the rest of the team protects planned work. The roadmap shrinks by the capacity we agree to reserve.",
-      "We run it for a month and track time to first response on urgent tickets, interrupts per engineer and roadmap items finished. If urgent customers wait longer, I would widen the rotation or add a documented escalation path. If routine questions dominate, I would invest in documentation or self-service and review the reserved share with product afterwards.",
-    ],
-    "promotion-evidence": [
-      "I would open with the level criteria for the next role and map the migration against them. Delivering it shows real technical leadership. I would then share specific peer evidence, such as two design decisions made in a private thread that others had to reconstruct, and ask how they see it. I would be clear that promotion is not decided in this conversation.",
-      "We would agree on growth opportunities anyone could observe: write decision records for the next two design choices, run one design review open to the wider team, and collect peer feedback after the next project. I would review progress in six weeks. If those signals appear, I would support the promotion case. If the criteria change, I would say so as soon as I know.",
-    ],
-    "an-inherited-pager": [
-      "I would not accept the pager on handover day. I would agree written acceptance criteria with the departing team: a runbook covering the three alerts, each alert either actionable or removed, dashboards linked and an escalation contact. Until we pass, the departing team keeps primary on-call and my engineers shadow, with one named person on each side owning the transition.",
-      "After two weeks of shadowing, my team takes primary with the previous team as secondary, and we review every page. Evidence it worked is fewer non-actionable pages and the on-call engineer resolving incidents from the runbook alone. If the alerts stay noisy or the runbook proves wrong, I would extend the transition rather than cut the departing team’s coverage early.",
-    ],
-    "a-divided-design-review": [
-      "I would meet each engineer separately, then together, and ask each to state the constraints the other option must meet, such as rollback time and team effort. I would time-box evidence gathering to one week, with a small spike or a comparison of last quarter’s deployment failures. Then I would name the decider before the next review, so the group knows a decision will be made.",
-      "At the review the decider chooses, and I record the decision, the evidence and the conditions for revisiting it, for example if deployment failures exceed an agreed rate. Success is delivery resuming within a week and the losing side committing to the outcome. If new evidence breaks a stated constraint, we reopen the decision under those written criteria.",
-    ],
-    "hiring-with-a-gap": [
-      "I would hire for incident response, because that gap costs the team now and a technical lead can be grown from within or hired later. The brief would describe our real on-call problems, and the scorecard would measure specific skills: diagnosing a failing system, communicating during an incident and making rollback calls. Each criterion would have a defined strong and weak signal.",
-      "Before interviews begin I would calibrate interviewers on the scorecard with a sample answer, so they score evidence rather than impressions. Success is a hire whose first on-call shadowing goes well and who improves the team’s response times within a quarter. If no candidates meet the incident bar, I would revisit the brief or consider developing someone internally instead.",
-    ],
-    "a-missed-commitment": [
-      "I would respond today with what I know: the dependency arrived late, the launch is blocked on testing it, and customers see nothing yet. I would separate facts from estimates, say what I do not yet know and avoid inventing a date. Then I would offer options, such as a reduced launch scope or a full launch later, each with a confidence level and the assumption it rests on.",
-      "I would commit to a firm date only after the team has validated the integration, and promise an update at a set time tomorrow. I would check my confidence by asking the engineers what could still go wrong. If the integration test fails again, I would move to the reduced scope option and tell product before they hear it elsewhere.",
-    ],
-    "invisible-work": [
-      "I would first ask the engineer how they feel about the onboarding load and whether they want to keep it, and I would acknowledge that the mentoring is real work I had not counted. Then I would measure it, for instance questions answered and hours spent each week, and compare it with their feature expectations so their review reflects both.",
-      "To share the work, I would turn the top recurring questions into onboarding documentation, rotate a buddy for each new joiner and give the engineer a named mentoring goal if they want one. Success is their feature output recovering while new joiners still get answers within a day. If they would rather return to feature work, I would adjust their goals instead of keeping the load.",
-    ],
-    "a-migration-with-no-sponsor": [
-      "I would stop pitching simpler operations and describe the benefit in the adopter’s terms: fewer pages for their on-call, faster deploys and one less upgrade a year. I would pick one product team with a real pain and fund the migration effort from the platform side, so adoption costs them only review time. The platform director would sponsor the pilot publicly.",
-      "We would agree a pilot exit criterion up front, for example the team’s deploy time falls by a set amount and no more than one incident occurs during cutover, reviewed after six weeks. If the criterion is met, I take the numbers to the other teams as evidence. If it is not, we stop or change the approach and say why.",
-    ],
-    "the-quiet-retrospective": [
-      "I would collect input before the retro through an anonymous form and short one-to-ones, since three people have already mentioned release pressure privately. In the session I would use a silent writing step and share themes without attribution, and I would tell the team how the input will be used. I would not reveal who raised which concern.",
-      "From the themes we choose one improvement with an owner, such as limiting release scope in the week of a deadline, and a measurable check: late-night deploys or pressure comments in the next survey. I would review it at the following retro. If the quiet engineers still say little, I would change the format again or follow up one-to-one.",
-    ],
-    "budget-reduction": [
-      "I would start by attributing the infrastructure bill to workloads and owners, then rank them by cost against the availability each one provides. A fifteen percent cut probably comes from idle or oversized capacity, so I would investigate that first and protect the critical user-facing paths. Each change gets an owner and an estimated saving.",
-      "Before changing anything I would set thresholds, for example roll back if error rate or latency exceeds agreed limits for ten minutes, and alert on them. I would apply savings gradually, starting with non-production environments, and review the monthly bill against the target. If a saving threatens the availability target, I would take that trade-off to leadership instead of absorbing it.",
+    "oral-strategy": [
+      "A cluster migration would simplify operations, but the team also has a security remediation deadline.",
+      "An internal developer portal could speed up onboarding, but teams disagree on which workflows to standardize.",
+      "A second region could improve recovery, but the team has yet to measure restore time in the current region.",
     ],
   },
 };
 
-// Model answers for spoken rounds, keyed by track and round id.
-const oralAnswers = {
-  "engineering-management": {
-    "oral-strategy": {
-      answer: [
-        "“Our platform team proposed moving several internal services to a shared Kubernetes cluster. The design would reduce maintenance, but the same two engineers owned a time-sensitive access-control remediation. I compared the expected on-call savings with the migration effort, the remediation deadline, and the risk of splitting the team’s attention.”",
-        "“I deferred the migration, agreed to fund a small pilot after remediation, and wrote down the evidence we’d need to proceed. The remediation closed on time. The pilot then gave us actual upgrade and rollback timings before we committed the other teams.”",
-        "Use this structure with your own experience. State the benefit, the competing priority, your decision, the outcome, and what would reopen it.",
-      ],
-      followUp: [
-        "“I’d revisit it if the current clusters consumed more than one engineer-day a week of recurring maintenance for a month, or if an upcoming support deadline put them at risk. Before committing, I’d ask the pilot owner to demonstrate a successful rollback and confirm that the migration would fit the team’s capacity.”",
-        "Use this structure with your own experience. State the benefit, the competing priority, your decision, the outcome, and what would reopen it.",
-      ],
-      examples: [
-        "A cluster migration would simplify operations, but the team also has a security remediation deadline.",
-        "An internal developer portal could speed up onboarding, but teams disagree on which workflows to standardize.",
-        "A second region could improve recovery, but the team has yet to measure restore time in the current region.",
-      ],
-    },
-  },
-};
-
-export function practiceAnswer(track, id) {
-  return practiceCases[track]?.find(item => item.id === id)?.answer;
+/**
+ * Model answer paragraphs for a session item id at a level: a practical row or
+ * practice case id, an oral round id, or an oral round id plus "-follow-up".
+ * Without a valid level, only a practice case's own single-level answer applies.
+ */
+export function practiceAnswer(track, id, level) {
+  const legacy = () => Object.hasOwn(practiceCases, track)
+    ? practiceCases[track].find(item => item.id === id)?.answer
+    : undefined;
+  if (!levels.includes(level)) return legacy();
+  const entries = Object.hasOwn(content, track) ? content[track] : undefined;
+  if (!entries) return undefined;
+  if (typeof id === "string" && id.endsWith(FOLLOW_UP_SUFFIX)) {
+    const base = id.slice(0, -FOLLOW_UP_SUFFIX.length);
+    if (Object.hasOwn(entries.oral, base)) return entries.oral[base].followUpAnswer?.[level];
+  }
+  if (typeof id === "string" && id.startsWith("oral-")) {
+    return Object.hasOwn(entries.oral, id) ? entries.oral[id].answer?.[level] : undefined;
+  }
+  const practical = Object.hasOwn(entries.practical, id) ? entries.practical[id].answer?.[level] : undefined;
+  return practical ?? legacy();
 }
 
 // Original interviewer questions and follow-ups grouped by track.
@@ -1048,20 +995,21 @@ const oralRounds = {
   ]
 };
 
-export function discussionRounds(track) {
+export function discussionRounds(track, level) {
   if (!Object.hasOwn(oralRounds, track))
     throw new RangeError("Unknown interview track");
-  return oralRounds[track].map(([title, opening, followUp, rubric]) => ({
-    id: oralId(title),
-    title,
-    opening,
-    followUp,
-    rubric,
-  }));
+  const oral = Object.hasOwn(content, track) ? content[track].oral : undefined;
+  return oralRounds[track].map(([title, opening, followUp, rubric]) => {
+    const id = oralId(title);
+    const levelOpening = oral && levels.includes(level) && Object.hasOwn(oral, id)
+      ? oral[id].opening?.[level]
+      : undefined;
+    return { id, title, opening: levelOpening ?? opening, followUp, rubric };
+  });
 }
 
 function oralId(title) {
-  return "oral-" + kebab(title);
+  return "oral-" + slugId(title);
 }
 
 function own(map, key) {
@@ -1074,68 +1022,66 @@ function roundByTitle(track, title) {
   return row ? oralId(row[0]) : undefined;
 }
 
-// Round ids for a session item: the stored round id, then (for sessions saved
-// before ids existed, or after a rename) the exact discussion title in the track.
+// Round ids for a session item: the stored round id, then the id of a session
+// saved before round ids existed, then (for sessions saved before ids existed,
+// or after a rename) the exact discussion title in the track.
 function roundIdsFor(track, question) {
   const ids = [];
   if (typeof question.roundId === "string") ids.push(question.roundId);
+  if (typeof question.id === "string" && question.id.startsWith("oral-")) {
+    ids.push(question.id.endsWith(FOLLOW_UP_SUFFIX)
+      ? question.id.slice(0, -FOLLOW_UP_SUFFIX.length)
+      : question.id);
+  }
   let byTitle;
   if (question.kind === "Discussion") byTitle = roundByTitle(track, question.title);
   else if (question.kind === "Follow-up" && typeof question.title === "string"
       && question.title.endsWith(" follow-up"))
     byTitle = roundByTitle(track, question.title.slice(0, -" follow-up".length));
   if (byTitle) ids.push(byTitle);
+  return [...new Set(ids)];
+}
+
+// Ids to try for a practical item: its own id, then the bank row or practice
+// case with the exact same title (sessions saved before ids existed).
+function practicalIdsFor(track, question) {
+  const ids = [];
+  if (typeof question.id === "string") ids.push(question.id);
+  if (typeof question.title === "string") {
+    const row = bank[track].find(([title]) => title === question.title);
+    if (row) ids.push(slugId(row[0]));
+    const practice = Object.hasOwn(practiceCases, track)
+      ? practiceCases[track].find(item => item.title === question.title)
+      : undefined;
+    if (practice) ids.push(practice.id);
+  }
   return ids;
 }
 
-function bankAnswerFor(track, question) {
-  const byId = own(own(bankAnswers, track), question.id);
-  if (byId) return byId;
-  const practice = Object.hasOwn(practiceCases, track)
-    ? practiceCases[track].find(item => item.id === question.id)?.answer
-    : undefined;
-  if (practice) return practice;
-  if (typeof question.title !== "string") return undefined;
-  if (Object.hasOwn(bank, track)) {
-    const row = bank[track].find(([title]) => title === question.title);
-    if (row) return own(own(bankAnswers, track), kebab(row[0]));
-  }
-  if (Object.hasOwn(practiceCases, track))
-    return practiceCases[track].find(item => item.title === question.title)?.answer;
-  return undefined;
-}
-
-function oralAnswerFor(track, question) {
-  const entries = own(oralAnswers, track);
-  for (const id of roundIdsFor(track, question)) {
-    const entry = own(entries, id);
-    if (entry) return entry;
-  }
-  return undefined;
-}
-
-/** The model answer for a session item, or undefined. Never throws on bad input. */
+/**
+ * The model answer for a session item at a level, as { paragraphs }, or
+ * undefined. Never throws on bad input; the text comes from practiceAnswer.
+ */
 export function answerFor(track, question, level) {
-  if (!question || typeof question !== "object") return undefined;
-  let paragraphs;
-  if (typeof question.roundId === "string" || question.kind === "Discussion"
-      || question.kind === "Follow-up") {
-    const round = oralAnswerFor(track, question);
-    paragraphs = question.kind === "Follow-up" ? round?.followUp : round?.answer;
-  } else {
-    paragraphs = bankAnswerFor(track, question);
+  if (!question || typeof question !== "object" || !Object.hasOwn(bank, track)) return undefined;
+  const followUp = question.kind === "Follow-up";
+  const spoken = typeof question.roundId === "string" || question.kind === "Discussion" || followUp;
+  const ids = spoken
+    ? roundIdsFor(track, question).map(id => (followUp ? id + FOLLOW_UP_SUFFIX : id))
+    : practicalIdsFor(track, question);
+  for (const id of ids) {
+    const paragraphs = practiceAnswer(track, id, level);
+    if (Array.isArray(paragraphs) && paragraphs.length > 0) return { paragraphs: [...paragraphs] };
   }
-  if (!Array.isArray(paragraphs) || paragraphs.length === 0) return undefined;
-  // Level notes are written for scenario answers; spoken rounds are past-experience stories.
-  const spoken = question.kind === "Discussion" || question.kind === "Follow-up"
-    || typeof question.roundId === "string";
-  const note = spoken ? undefined : own(own(answerLevelNotes, track), level);
-  return { paragraphs: [...paragraphs], levelNote: typeof note === "string" ? note : "" };
+  return undefined;
 }
 
 /** Example scenarios for a spoken round's opening question; otherwise an empty list. */
 export function examplesFor(track, question) {
   if (!question || typeof question !== "object" || question.kind !== "Discussion") return [];
-  const examples = oralAnswerFor(track, question)?.examples;
-  return Array.isArray(examples) ? [...examples] : [];
+  for (const id of roundIdsFor(track, question)) {
+    const examples = own(own(oralExamples, track), id);
+    if (Array.isArray(examples)) return [...examples];
+  }
+  return [];
 }
