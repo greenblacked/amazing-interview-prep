@@ -89,6 +89,13 @@ function hasUnsavedRecords() {
   return [...memoryRecords.values()].some(r => r?.session);
 }
 
+function setEditorMessage(text = "", tone = "") {
+  const message = $("#editor-message");
+  message.textContent = text;
+  if (tone) message.dataset.tone = tone;
+  else delete message.dataset.tone;
+}
+
 function setTitle(text) {
   if (document.title !== text) document.title = text;
 }
@@ -142,11 +149,11 @@ async function editSession(resume = false) {
   if (!navigator.locks) return enter();
   await navigator.locks.request("interview:editor:" + key, { ifAvailable: true }, async lock => {
     if (!lock) {
-      $("#editor-message").textContent = "This session is open in another tab. Return to its overview to edit here.";
+      setEditorMessage("This session is open in another tab. Return to its overview to edit here.", "error");
       return;
     }
     if (key !== recordKey() || welcomeView.hidden) return;
-    $("#editor-message").textContent = "";
+    setEditorMessage();
     const closed = new Promise(resolve => { releaseEditor = resolve; });
     try {
       await enter();
@@ -311,7 +318,7 @@ function radioKeyHandler(selector, button) {
 }
 
 function renderResumeCallout() {
-  $("#editor-message").textContent = "";
+  setEditorMessage();
   const callout = $("#resume-callout");
   const list = [];
   for (const t of tracks) for (const lvl of levels) {
@@ -1153,7 +1160,8 @@ function showHistory(track, level, statusText = "", focusTarget = null) {
       view.textContent = "View";
       view.setAttribute("aria-label", `View ${noun}${ariaDate(info.date)}`);
       view.addEventListener("click", () => {
-        const found = readAttempt(localStorage, info.id);
+        let found = null;
+        try { found = readAttempt(localStorage, info.id); } catch {}
         if (found) showPastAttempt(found, true);
         else $("#history-status").textContent = "The notes for this attempt are no longer stored in this browser.";
       });
@@ -1216,6 +1224,11 @@ function goHome() {
   clearInterval(timerHandle);
   timerHandle = null;
   session = null;
+  lastWarning = undefined;
+  $("#time-warning").textContent = "";
+  delete $("#time-warning").dataset.tone;
+  $("#time-up").hidden = true;
+  setSessionLocked(false);
   renderSelectors();
   showView("welcome");
 }
@@ -1279,13 +1292,8 @@ window.addEventListener("pagehide", pauseTiming);
 window.addEventListener("storage", event => {
   if (navigator.locks || !session || sessionView.hidden) return;
   if (event.key !== null && event.key !== RECORD_PREFIX + recordKey(session.track, session.level)) return;
-  clearInterval(timerHandle);
-  timerHandle = null;
-  enteredAt = null;
-  session = null;
-  renderSelectors();
-  showView("welcome");
-  $("#editor-message").textContent = "This session changed in another tab. Resume it here to keep editing in this tab.";
+  goHome();
+  setEditorMessage("This session changed in another tab. Resume it here to keep editing in this tab.", "error");
 });
 window.addEventListener("pageshow", () => {
   if (!session || sessionView.hidden || isPaused(session) || isExpiredInProgress(session)) return;
