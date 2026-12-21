@@ -2,45 +2,47 @@
 export default {
   complete: true,
   practical: {
-    "repair-rating-edits": {
+    "errors-that-vanish": {
       opening: {
-        Junior: "An assistant keeps a film’s average as a sum and a count. When a reviewer edits a score, it adds the new score to the sum and adds one to the count again. Two reviews score 3 and 5, and scores are whole numbers from 1 to 5.",
-        "Mid-level": "An assistant updates a cached average by adding each edited score again. Specify the failing test and guide the repair.",
-        Senior: "An assistant updates a cached average by adding each edited score again. The service holds 2 million films and 40 million reviews, and edits and deletes arrive concurrently. Specify the failing test and guide the repair.",
+        Junior: "An assistant wrapped a payment lookup in try and catch, and the catch returns null for any error. The lookup should return null only when the payment id does not exist. With a store that holds p1, looking up p1 should return its record and looking up nope should return null.",
+        "Mid-level": "A generated change wraps a payment lookup in a try block that returns an empty result on any failure, so outages look like missing records. Write the test that exposes it and direct a revision.",
+        Senior: "A generated change wraps a payment lookup in a try block that returns an empty result on any failure, so outages look like missing records. The service makes 2,000 lookups a second, callers treat an empty result as no payment and may charge again, and a database outage must be visible. Write the test that exposes it and direct a revision.",
       },
       answer: {
         Junior: [
-          "Instruction to the assistant: change only editReview so that an edit replaces the reviewer’s old score in the sum and leaves the count unchanged. Do not touch create or delete, and add no dependencies. Minimal failing example: reviews 3 and 5 give sum 8, count 2, average 4. Edit the 3 to 4. The correct result is sum 9, count 2, average 4.5. The assistant’s code gives sum 12, count 3, average 4.",
-          "Inputs to check on the patch: the edit of 3 to 4 must now give 4.5, which is the accepted case. An edit to score 6, or an edit by a reviewer who has no review, must be rejected with an error and leave the sum at 8 and the count at 2, which is the rejected case. Run both before reading the code, then read the diff for anything outside editReview.",
+          "Instruction to the assistant: change only findPayment so that it returns null when the store reports that the id does not exist, and lets every other error reach the caller. Do not add logging that hides the error and add no dependencies. Minimal failing example: a fake store that throws a connection error. The current code returns null, which says the payment does not exist. The expected result is that the connection error reaches the caller.",
+          "Inputs to check on the patch: p1 in a fake store that holds p1 must return its record, and nope must return null, which is the accepted case. The fake store that throws a timeout must make findPayment throw, which is the rejected case, and the caller must never see null. Run these before reading the code, then read the diff for an empty catch block, a catch that returns a default, or a changed test.",
         ],
         "Mid-level": [
-          "Bounded request: change editReview and its tests only, keep every function signature, and keep the storage schema. Require one rating per reviewer and film, and update sum and count in one transaction. Independent regression checks, written by hand and not by the assistant: create 3 and 5, edit 3 to 4, delete the 5, delete the last review. The expected averages are 4, 4.5, 4 and null.",
-          "A second check recomputes the average by scanning the stored reviews after a random sequence of 200 creates, edits and deletes, and compares it with the cached value. It does not reuse the assistant’s arithmetic. Change to reject in review: a patch that edits an existing test’s expected value from 4.5 to 4 so that it passes, or deletes that test. A fix must change the code, not the oracle.",
+          "Bounded request: change findPayment and its tests only, and keep every signature. Define two normal outcomes: found, and not found when the store answers with no row. Any other failure is thrown as a PaymentLookupError that keeps the original cause. Add no retries yet. Independent regression checks, written by hand: a store with no row gives not found, a store that throws a timeout makes the call throw, and a store that returns a malformed row also throws, and in no case does the call return an empty result for an error.",
+          "A second check at the caller: a charge handler must not run when the lookup throws, so the charge count stays 0. Changes to reject in review: a catch that returns an empty result, a catch that logs and continues, a catch of the broadest error type, or a test edited to expect null on failure. Reject a patch that only logs the error, because callers cannot read logs.",
         ],
         Senior: [
-          "Held-out evaluation set: 5,000 recorded review event sequences, with creates, edits, deletes and retries, kept out of the assistant’s prompt and repository. The oracle recomputes each average from the final stored reviews. Operational failure to include: two requests edit and delete on the same film at once, and a read-modify-write patch loses one update, so the count drifts. With 2 million films, one drifting film in 10,000 is 200 wrong films.",
-          "Release criteria: 0 mismatches on the 5,000 held-out sequences, and a concurrency test of 100 parallel edits per film with 0 mismatches. Canary on 5 percent of traffic for 24 hours, with fewer than 1 mismatching film per 10,000 in the nightly recompute. Rollback criteria: mismatch rate above 0.1 percent, which is 2,000 of 2 million films, or p99 write latency up by 20 percent for 10 minutes. Rollback is the feature flag, followed by a job that recomputes every cached aggregate from the reviews.",
+          "Held-out evaluation set: 1,000 recorded lookups with known outcomes, 900 found and 100 truly missing, plus injected faults such as timeouts, connection resets and malformed rows, kept out of the assistant’s prompt. The pass condition is that 0 faults are reported as not found. Operational failure to include: a 5-minute database outage at 2,000 lookups a second affects 600,000 lookups. If all of them return empty, up to 600,000 callers could believe no payment exists, and some may charge again.",
+          "Release criteria: 0 faults reported as not found on the held-out set, and a staging run where the store fails every call for 60 seconds, which must raise the error rate to 100 percent while the not-found rate stays flat. Canary on 5 percent of traffic for 24 hours with not-found and error counted separately, and alert if errors exceed 0.5 percent for 5 minutes.",
+          "Rollback criteria: the not-found rate more than doubles its 7-day baseline, or any duplicate charge appears. Rollback is the feature flag. Callers must treat a thrown error as unknown and retry with the same idempotency key, never as no payment. Validate afterwards by comparing the nightly count of not-found results with the count of ids that are really missing in the database.",
         ],
       },
     },
-    "retry-a-refund": {
+    "an-option-that-does-nothing": {
       opening: {
-        Junior: "An assistant wrote a refund handler that calls a payment service and then saves a record in a database. When the save fails, the handler calls the payment service again. Amounts are whole cents.",
-        "Mid-level": "A generated refund handler repeats a successful external transfer when its local save fails. Write an acceptance test and revise the design.",
-        Senior: "A generated refund handler repeats a successful external transfer when its local save fails. The service issues 100 refunds per minute, the payment service sometimes times out for minutes, and a duplicate refund costs real money. Write an acceptance test and revise the design.",
+        Junior: "An assistant wrote client.get(url, { timeout: 2 }) and says slow calls now fail after 2 seconds. The project pins HTTP client version 1.4.0, and the assistant described the behavior of a newer version. A server that waits 10 seconds before replying should make the call fail after about 2 seconds.",
+        "Mid-level": "An assistant sets a timeout option that the installed version of an HTTP client ignores, so slow calls still hang. Show how you verify the call against the version in use and test it.",
+        Senior: "An assistant sets a timeout option that the installed version of an HTTP client ignores, so slow calls still hang. The service makes 3,000 outbound calls a second through a wrapper shared by 12 services, and a hanging call holds a worker. Show how you verify the call against the version in use and test it.",
       },
       answer: {
         Junior: [
-          "Instruction to the assistant: send each refund to the payment service with a fixed key built from the order id, never retry with a new key, and keep the function signature. Minimal failing example: order o1, amount 500. A fake payment service succeeds on the first call, and a fake database fails its first save. The current handler makes 2 payment calls, and the expected number is 1.",
-          "Accepted input: run o1 again after the database recovers. The total payment effects must stay 1 and the database ends with one record. Rejected input: the same order id with amount 700 must be refused as a conflict, with no new payment call. Check both inputs against the fake service’s own call log, not the handler’s output.",
+          "Instruction to the assistant: show where version 1.4.0 documents the timeout option, quoting the installed package’s own type definitions or changelog and not the latest documentation, and change only this one call. Minimal failing example: a local server that accepts the connection and waits 10 seconds before it replies. If the option is ignored, the call returns after about 10 seconds. The expected result is a timeout error after about 2 seconds.",
+          "Accepted input: the same call against a server that replies in 100 milliseconds must return the body. Rejected input: the 10-second server must raise a timeout error in under 3 seconds. Measure elapsed time in the test and do not rely on the assistant’s claim. If 1.4.0 does not support the option, find the mechanism it does support, such as an abort signal or a socket setting, or make an upgrade a separate reviewed change.",
         ],
         "Mid-level": [
-          "Bounded request: change only the refund handler and a small RefundStore interface. Write a PENDING intent with the key before calling the payment service, call it, then mark the intent DONE. On restart, finish any PENDING intents by asking the payment service for the status of the key. Independent regression checks use a fake processor that counts effects per key: crash after the processor succeeds and before the save, restart, and retry two requests at once. Assert exactly one effect.",
-          "Change to reject in review: a patch that remembers refunded order ids in an in-memory set. It passes a single-process test but forgets everything on restart and does not protect two servers. Also reject a patch that swallows the save error and returns success without a stored intent.",
+          "Bounded request: verify against the version in the lockfile, not the one the assistant remembers. Read the installed package’s own source or type definitions for the option name and its unit, seconds or milliseconds. Then write tests with a deliberately slow local server on 127.0.0.1: one that accepts the connection and sends nothing for 10 seconds, and one that sends headers and then stalls the body, because many timeouts cover only connection setup.",
+          "Independent regression checks: the silent server must fail within 1.5 times the configured timeout, the stalled body must fail too, and a fast server must succeed. A further check passes an unknown option name and expects an error or a type failure, so that an ignored option cannot hide. Changes to reject in review: a test that mocks the client, which proves nothing about the real library, a test that sleeps and passes either way, and a claim that cites documentation for another version.",
         ],
         Senior: [
-          "Held-out evaluation set: 2,000 recorded fault scenarios, such as lost responses, save failures, restarts and double submits, replayed against a fake processor that the assistant never saw. The pass condition is 0 duplicate effects. Operational failure: the payment service times out for 3 minutes, so at 100 refunds per minute about 300 intents sit PENDING, and the reconciler must drain them without sending any twice.",
-          "Release criteria: 0 duplicates in the 2,000 scenarios, canary on 5 percent of refunds for 48 hours with the oldest PENDING intent under 15 minutes, and a daily match of 100 percent against the processor’s report. Rollback criteria: any duplicate effect, a PENDING intent older than 30 minutes, or an error rate above 2 percent for 10 minutes. Rollback means stop sending and queue refunds as PENDING, not returning to the retry code that caused the duplicates.",
+          "Held-out evaluation set: slow-server scenarios the assistant never sees, run against the exact lockfile version on the target runtime image: a stalled connection, stalled headers, a stalled body, and a server that sends one byte a second, which defeats an idle timeout but not a total deadline. At 3,000 calls a second, a pool of 500 workers is exhausted in about a sixth of a second once calls hang, so one ignored option can stop 12 services.",
+          "Release criteria: all four scenarios fail within 1.5 times the total deadline, the deadline covers the whole call and not only idle time, and one shared contract test in the wrapper repository runs these scenarios in CI and again on every dependency upgrade. Canary on 5 percent of traffic for 24 hours, with the p99 duration of failed calls under the deadline plus 200 milliseconds.",
+          "Rollback criteria: worker pool use above 80 percent for 5 minutes, or any call that lasts longer than twice the deadline. Rollback is a flag back to the previous wrapper version. Monitor the count of timeout errors per dependency and the in-flight call count, and alert on in-flight calls rising while throughput falls, which is the signature of hanging calls.",
         ],
       },
     },
@@ -330,67 +332,67 @@ export default {
         ],
       },
     },
-    "oral-refund-workflows": {
+    "oral-confident-explanations": {
       opening: {
-        Junior: "An assistant wrote retry logic for a refund step. What would you look at first when reviewing it?",
-        "Mid-level": "How would you review generated retry logic for a refund step?",
-        Senior: "How would you review generated retry logic for a refund step when 100 refunds run per minute, the processor times out for minutes at a time, and a duplicate refund costs real money?",
+        Junior: "An assistant says its fix works because it moved a check before a loop. What is the first thing you would do to check that claim?",
+        "Mid-level": "An assistant explains confidently why its fix works. How would you check the explanation?",
+        Senior: "An assistant explains confidently why its fix to a flaky test works, and 40 other tests share the same code. How would you check the explanation before merging, and what would you tell the assistant not to change?",
       },
       answer: {
         Junior: [
-          "Core idea: check whether a retry can send the money twice. Look for a key that stays the same across attempts, and for a stored state that survives a restart. Scope: only the retry logic. Example: if every attempt makes a new request id, the processor sees each one as a new refund, so a timeout followed by a retry can refund twice.",
-          "Verification: a fake processor that counts refunds per key, with a first call that succeeds but loses its answer. Reject the code if the count is 2. Limit: logic that retries only on a clear failure is safer, and a timeout should be treated as unknown.",
+          "Core idea: an explanation is a claim, and only a run shows whether it is true. Scope: one failing case. Run the test that failed before the change and confirm it failed for the reason the assistant gives, then run it after the change and read the result yourself. Example: the assistant says moving a check before the loop fixed an off-by-one. Print the loop bound in the failing run and see whether that value was the one that went wrong.",
+          "Verification: ask the assistant to name one input that would prove its explanation wrong, then run that input. Limit: a passing test shows that the symptom is gone, not that the stated cause was the real one, so write down what you ran and what you saw.",
         ],
         "Mid-level": [
-          "Core idea: review the state machine before the code style. Does the code store an intent before calling out, reuse one key for every attempt, and distinguish a definite failure from an unknown result? Verification: tests for a lost response, a save failure after success, a restart between attempts, and two workers retrying together, each against a fake processor that counts effects.",
-          "Rejection criteria: an in-memory set of refunded ids, a retry on every error, a fresh id per attempt, or a success reply sent before the intent is stored. Compare retrying with the key against polling the status first: the key is simpler where the processor supports it, and polling is the fallback where it does not.",
+          "Core idea: treat the explanation as a hypothesis with a prediction. If the assistant is right about the cause, a specific input must fail before the change and pass after it, and a neighbouring input that should be unaffected must behave the same. Verification: run the failing case with the fix removed, then with the fix applied, then the neighbouring input. Scope: the changed function and its tests, not the whole suite.",
+          "Rejection criteria: an explanation that names no observable difference, a fix that passes only after a test is edited, or a cause stated without the output that shows it. Compare reading the code to confirm the explanation with running it. Reading is quick but shares the assistant’s blind spots, while a run is slower and tells the truth. Record what was executed and what it showed in the review note.",
         ],
         Senior: [
-          "At 100 refunds per minute and a 3-minute processor outage, about 300 refunds are in an unknown or waiting state, and the review must show each of them ends exactly once. Scope the review to the intent record, the key, the retry schedule and the reconciler. Verification: replay a held-out set of 1,000 fault scenarios against a fake processor and require 0 duplicate effects.",
-          "Rejection criteria: any path that can send a refund without a stored intent. Release with a canary on 5 percent of refunds for 48 hours, with the oldest pending item under 15 minutes. Roll back on any duplicate or a pending item older than 30 minutes, and roll back by queuing refunds, not by re-enabling a blind retry.",
+          "With 40 tests sharing the code, a confident but wrong explanation can pass the one test and break the others later, so ask for evidence at three levels. The original failure is reproduced and tied to the stated cause by a log line or trace. The fixed test passes 50 runs in a row. The 40 dependent tests pass unchanged. Tell the assistant not to edit tests, timeouts or retry settings as part of the fix, and record only checked claims in the commit message.",
+          "Verification: if the test failed 1 run in 10 before, 50 clean runs after the change would happen by chance only about 0.5 percent of the time, since 0.9 to the power 50 is about 0.005, so 50 runs is real evidence. Rejection criteria: a fix that adds a sleep or a retry. Merge only with the evidence attached, and revert if the failure returns, because that means the stated cause was incomplete.",
         ],
       },
       followUpAnswer: {
         Junior: [
-          "Concrete example: the processor refunds order o1 and the answer is lost. The code stores the intent as pending and does not mark it failed. Later it asks the processor for the status of the key for o1, sees the refund exists, and marks the intent done. The customer was refunded once, and the caller sees success, not an error.",
+          "Concrete example: the assistant says the test passes because the loop now stops one step earlier, but the test still fails on input 3. Believe the run. Print the loop bound for input 3, see that it is 4 and not 3, and tell the assistant the observed value. The explanation is discarded and the fix is reworked from that output.",
         ],
         "Mid-level": [
-          "Two plausible answers are to retry with the same key, or to ask the processor for the status first. A retry with the key is one call and relies on the processor’s deduplication. A status check costs a call but shows the truth. I choose the status check when the key’s retention is short or unclear, and a key retry when the processor documents that it keeps keys for at least a day.",
+          "Two plausible answers are to trust the explanation and look for a bad test, or to trust the test and treat the explanation as wrong. An explanation is an argument and a test is an observation. I first check the test for a mistake, such as a wrong expected value or a stale fixture, which takes a few minutes. If the test is sound, I discard the explanation and debug from the failing output, because an observation can be inspected.",
         ],
         Senior: [
-          "The assumption that matters most is that the processor deduplicates on the key for as long as my retries can run. The evidence that would change my decision is a sandbox test that repeats a key after the longest wait I allow: if it creates a second refund, I would switch every retry to a status check first and shorten the retry window.",
+          "The assumption that matters most is that the failing test reflects the real requirement. The evidence that would change my decision is the original bug report or a production log. If the report agrees with the explanation and the test asserts something the requirement never stated, I fix the test, with the requirement owner’s agreement. Otherwise the test wins and the explanation goes.",
         ],
       },
     },
-    "oral-rating-aggregates": {
+    "oral-sharing-context-safely": {
       opening: {
-        Junior: "An assistant changes how a film’s average rating is computed after a new review. What is the first thing you would verify?",
-        "Mid-level": "An assistant changes how ratings are averaged. What would you verify first?",
-        Senior: "An assistant changes how ratings are averaged for 20,000 films with up to 50,000 reviews each. What would you verify first, and what would you hold back from the assistant?",
+        Junior: "You want an assistant’s help with a bug in a service that talks to a database. Name two kinds of information you would not paste into the conversation.",
+        "Mid-level": "What would you keep out of the context you give an assistant?",
+        Senior: "A team of 30 engineers will give an assistant access to a repository for daily work. What would you keep out of the context it receives, and how would you enforce that beyond asking people to be careful?",
       },
       answer: {
         Junior: [
-          "Core idea: verify the arithmetic on a tiny case that you can do by hand. Scope: three reviews. Example: ratings 2, 4 and 5 must give 11/3, about 3.67. If the assistant averages the old average and the new rating each time, it gets 4, which is wrong. A hand-computed number is a check the assistant did not write.",
-          "Then check the empty case, a film with no reviews, which should have no average and not a division by zero. Limit: a correct result for creating reviews says nothing yet about editing or deleting them.",
+          "Core idea: give the assistant only what it needs to see the problem. Keep out secrets such as passwords, tokens and private keys, and personal data such as customer names, emails and card numbers. Example: to debug a failing query, paste the query and a made-up row such as user 1 with a@example.test, not a copy of a production row. Limit: internal host names and customer lists can be sensitive too, so ask first when you are unsure.",
+          "Verification: before you send, search the text for long random strings, for an equals sign followed by a value, and for at signs. Replace each hit with a labelled placeholder such as TOKEN_1, and keep a private note of what it stood for.",
         ],
         "Mid-level": [
-          "Core idea: first check what the average means, a mean over the current reviews, one per reviewer. Verify the arithmetic with fixtures worked by hand: 2, 4 and 5 give 11/3, and a film with no reviews gives null. Scope: the aggregate function and its tests. Independent check: recompute the average by scanning stored reviews and compare it with the cached value.",
-          "Rejection criteria: a formula that depends on the order of arrivals, a rounded stored average that is updated again, or tests that copy the production formula. Compare keeping a sum and a count against recomputing on read. Sum and count are cheap to read and need careful updates, and recomputation is simple but costs a scan per read.",
+          "Core idea: classify what the context could contain and decide per class. Keep out secrets and credentials, personal and customer data, details of an unfixed vulnerability, and anything a contract forbids sharing. Substitute redacted fixtures: realistic records with invented values that keep the shape, so the assistant can still reproduce the bug. Scope: prompts, pasted logs, attached files and the repository files it reads.",
+          "Verification: scan the outgoing text and every change the assistant proposes with a secret scanner and a pattern check for emails and card numbers, and read the diff for a fixture that is really production data. Compare redacting by hand with an automatic filter. Hand redaction is accurate but slow and inconsistent, and a filter is consistent but misses unusual formats, so use the filter as a gate and a person for the last read.",
         ],
         Senior: [
-          "At 50,000 reviews on a film, recomputing on every read scans 50,000 rows, which is too slow for a hot film, so a sum and a count must be updated transactionally. Verify first that the sum and count stay equal to a full recompute under creates, edits, deletes and retries. Hold back from the assistant a set of 20,000 recorded film event logs as the check.",
-          "Verification: 0 mismatches over the held-out logs, and a nightly job that compares cached aggregates with a recompute. Release on 5 percent of traffic for 48 hours with under 1 mismatching film per 10,000, and roll back if mismatches exceed 0.1 percent, which is 20 films, restoring the old path and recomputing every cached value from reviews.",
+          "For 30 engineers, asking people to be careful is not a control, so enforce it. Keep out secrets, production data, customer identifiers and a deny list of paths such as environment files and key stores. Give the assistant a working copy that holds only fixtures, run a secret scanner on the context before it leaves the machine, and make sure its environment has no real credentials, so there is nothing to leak.",
+          "Verification: plant 20 canary values, such as fake keys with a recognisable prefix, in the places that must stay hidden, and check weekly that none appears in outgoing text or proposed changes. Scan every outgoing change in CI and block on any hit. Pilot with one team for two weeks with fewer than 5 percent of blocks being false positives. Roll back a rule that blocks legitimate work for more than a day, and treat a real leak as an incident: rotate the value first, then investigate.",
         ],
       },
       followUpAnswer: {
         Junior: [
-          "Concrete example: ratings 2, 4 and 5 give sum 11, count 3. Editing the 2 to 5 replaces one contribution, so the sum becomes 14 and the count stays 3, average 14/3. Deleting a 5 gives sum 9 and count 2, average 9/2. A patch that adds the edited score as a new review would give sum 16 and count 4, which is wrong, and that fixture catches it.",
+          "Concrete example: the assistant proposes a change to a config file. Before accepting it, search the diff for the word password and for any long string of letters and digits, and open each hit. If a line such as token = abc123xyz appears, replace it with a reference to an environment variable and confirm the old value is not left in any file of the change.",
         ],
         "Mid-level": [
-          "Two plausible fixture designs are one long scenario with all operations, or several small scenarios each focused on one operation. A long scenario is realistic but a failure is hard to locate. Small scenarios tell you which operation broke. I choose small ones for each of create, edit and delete, and then one long randomized sequence that compares with a recompute as a final guard.",
+          "Two plausible checks are a pattern scanner and a manual read of the diff. A scanner is fast and runs every time, but it misses values with an unusual shape. A read catches meaning, such as a real customer’s email used as a fixture, but readers tire and skip lines. I choose both: the scanner blocks the push, and a person reads only the lines that touch fixtures, configuration and logging.",
         ],
         Senior: [
-          "The assumption that matters most is that there is exactly one rating per reviewer and film. The evidence that would change my decision is the data: if a count of reviews grouped by reviewer and film finds more than 1 for even 0.01 percent of pairs, the aggregate cannot be defined per reviewer, and I would fix the data and the uniqueness rule before accepting any aggregate change.",
+          "The assumption that matters most is that the scanner sees every outgoing path, not only commits. The evidence that would change my decision is a canary test: if a planted fake key sent through a prompt, a log paste or an attached file gets through even once, the control has a gap, and I would add a check on that path. Nothing real needs rotating, because the canary was fake.",
         ],
       },
     },

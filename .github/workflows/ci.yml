@@ -4,21 +4,55 @@ on:
   push:
     branches: [dev, stage, main]
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: validate-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  ACTIONLINT_VERSION: '1.7.12'
+  ACTIONLINT_SHA256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'
+  SHELLCHECK_VERSION: '0.9.0'
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run checks
+        run: npm run check
+      # The deploy job installs with --ignore-scripts. Prove that mode works here,
+      # before a merge, instead of on the first deploy that needs it.
+      - name: Dry run without install scripts
+        run: |
+          set -Eeuo pipefail
+          rm -rf node_modules
+          npm ci --ignore-scripts
+          ./node_modules/.bin/wrangler deploy --dry-run
+
+  # Only pull requests run this job. It passes at once for pull requests into
+  # dev, and can wait about 20 minutes for the source branch Deploy otherwise.
+  promotion:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Check promotion source
-        if: github.event_name == 'pull_request' && (github.base_ref == 'stage' || github.base_ref == 'main')
         env:
           BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
@@ -26,9 +60,83 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/check-promotion.sh
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run check
+          persist-credentials: false
+      - name: Run actionlint
+        run: |
+          set -Eeuo pipefail
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 150 \
+            --connect-timeout 20 --max-time 60 \
+            -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --status
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+          # Deploy uses the concurrency queue key, which this actionlint release may not know.
+          "$RUNNER_TEMP/actionlint" -color -ignore 'unexpected key "queue" for "concurrency" section'
+      - name: Run shellcheck
+        run: |
+          set -Eeuo pipefail
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            echo "::error::shellcheck is not installed on this runner"
+            exit 1
+          fi
+          version="$(shellcheck --version | awk '/^version:/ {print $2}')"
+          if [ "$version" != "$SHELLCHECK_VERSION" ]; then
+            echo "::error::shellcheck $SHELLCHECK_VERSION is required, found ${version:-unknown}"
+            exit 1
+          fi
+          mapfile -d '' -t files < <(find scripts -type f -name '*.sh' -print0 | sort -z)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::no shell scripts found under scripts/"
+            exit 1
+          fi
+          shellcheck -- "${files[@]}"
+
+  # Real browsers run the static site in Chromium and WebKit. The test runner is installed
+  # from a hash-locked requirements file. The browser builds are pinned by the Playwright
+  # version, but their download is not hash-locked, which is accepted for CI only.
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Install the test runner
+        run: |
+          set -Eeuo pipefail
+          python -m pip install --require-hashes --only-binary :all: -r .github/requirements/browser.txt
+      - name: Install pinned browsers
+        run: |
+          set -Eeuo pipefail
+          python -m playwright install --with-deps chromium webkit
+      - name: Run browser tests
+        env:
+          REQUIRE_BROWSER: '1'
+          BROWSERS: chromium webkit
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -Eeuo pipefail
+          python -m pytest -p no:cacheprovider tests/browser
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: browser-screenshots
+          path: test-results/screenshots
+          if-no-files-found: warn
+          retention-days: 7

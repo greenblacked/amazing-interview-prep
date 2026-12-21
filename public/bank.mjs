@@ -137,10 +137,9 @@ const bank = {
       "problems/airbnb-shortest-uncommon-substring",
     ],
     [
-      "Snapshot a service tree",
-      "Encode and decode an ordered binary ownership tree whose node labels may repeat or contain delimiters.",
-      "Preserves empty children and label boundaries and demonstrates a round trip.",
-      "problems/amazon-serialize-deserialize-binary-tree",
+      "Lowest shared owner",
+      "Given an ownership tree of teams and two team names, return the closest team that owns both, where a team counts as owning itself. Report clearly when either name is absent.",
+      "Handles an ancestor query and a missing name, states the traversal order, and gives time and auxiliary space costs.",
     ],
     [
       "Concurrent builds",
@@ -196,16 +195,14 @@ const bank = {
   ],
   sql: [
     [
-      "Manager pay gaps",
-      "Using staff(id, manager_id, salary), list direct reports earning more than their own manager and the difference.",
-      "Uses the correct self-join, excludes missing managers, and defines null salary behavior.",
-      "problems/nykaa-employees-earning-more-than-their-managers",
+      "Headcount rollup",
+      "Using staff(id, manager_id), return every manager with the total number of people beneath them at any depth. Rows with a missing manager are roots, and bad data may contain a loop.",
+      "Uses a recursive traversal, counts each person once, and stops on a cycle.",
     ],
     [
-      "Daily currency exposure",
-      "Given sales(id, currency, booked_at, amount) and rates(currency, valid_from, usd_per_unit), total UTC daily sales in USD using the last applicable rate.",
-      "Selects exactly one applicable rate per sale and surfaces missing rates.",
-      "problems/microsoft-daily-usd-totals-effective-rates",
+      "Median time to resolve",
+      "Given tickets(id, team, opened_at, closed_at), report each team’s median hours to resolve. Ignore tickets that are still open, and average the two middle values for an even count.",
+      "Excludes open tickets, averages the middle pair for even counts, and states the result for a team with no closed tickets.",
     ],
     [
       "Coupon income",
@@ -273,10 +270,9 @@ const bank = {
       "system-design/event-driven-notification-system",
     ],
     [
-      "Restartable work",
-      "Design a job runner that resumes multi-step imports after worker crashes. Some steps call an external billing service.",
-      "Defines persisted state transitions, leases, and a way to reconcile ambiguous external results.",
-      "system-design/durable-work-orchestration-platform",
+      "Nearby couriers",
+      "Design a service that offers a delivery to the nearest available couriers. Locations update every few seconds, and one courier must never accept two deliveries.",
+      "Chooses a spatial index, bounds location update load, and makes claiming a courier atomic.",
     ],
     [
       "Artifacts near developers",
@@ -338,10 +334,9 @@ const bank = {
       "low-level-design/extensible-cache-eviction-policies",
     ],
     [
-      "Orders with modifiers",
-      "Design an order model with optional toppings and time-limited prices. Completed orders must retain historical totals.",
-      "Separates catalog from order snapshots, represents money precisely, and validates modifiers.",
-      "low-level-design/pizza-order-domain",
+      "Parking allocation",
+      "Design a parking garage model with motorcycle, car and van spaces, where a van may use three adjacent compact spaces. Support entry, exit and fee calculation from elapsed time.",
+      "Separates layout from tickets, allocates each space at most once, and tests a van that needs adjacent spaces.",
     ],
     [
       "Notification channels",
@@ -391,16 +386,14 @@ const bank = {
   ],
   "ai-coding": [
     [
-      "Repair rating edits",
-      "An assistant updates a cached average by adding each edited score again. Specify the failing test and guide the repair.",
-      "Reproduces a second edit, checks count and sum invariants, and independently verifies deletion.",
-      "project-coding/amazon-repair-moviedb-reviews",
+      "Errors that vanish",
+      "A generated change wraps a payment lookup in a try block that returns an empty result on any failure, so outages look like missing records. Write the test that exposes it and direct a revision.",
+      "Separates not-found from failure, tests a forced dependency error, and keeps the error visible to callers and logs.",
     ],
     [
-      "Retry a refund",
-      "A generated refund handler repeats a successful external transfer when its local save fails. Write an acceptance test and revise the design.",
-      "Models the ambiguous outcome, requires an idempotency key or reconciliation, and tests a retry.",
-      "project-coding/doordash-refund-dag-local-services",
+      "An option that does nothing",
+      "An assistant sets a timeout option that the installed version of an HTTP client ignores, so slow calls still hang. Show how you verify the call against the version in use and test it.",
+      "Checks documentation and behavior for the pinned version, uses a deliberately slow local server, and rejects unverified claims.",
     ],
     [
       "Partial workflow creation",
@@ -836,16 +829,16 @@ const oralRounds = {
       "Uses a minimal case and an independent regression check."
     ],
     [
-      "Refund workflows",
-      "How would you review generated retry logic for a refund step?",
-      "What if the refund succeeds but the response is lost?",
-      "Checks idempotency and durable state."
+      "Confident explanations",
+      "An assistant explains confidently why its fix works. How would you check the explanation?",
+      "What would you do if the explanation and the failing test disagree?",
+      "Prefers executed evidence to explanation and records what was checked."
     ],
     [
-      "Rating aggregates",
-      "An assistant changes how ratings are averaged. What would you verify first?",
-      "How do an edited review and a deleted review change your fixtures?",
-      "Defines aggregate semantics and mutation cases."
+      "Sharing context safely",
+      "What would you keep out of the context you give an assistant?",
+      "How would you check an outgoing change for values that should not appear?",
+      "Names data to withhold, substitutes redacted fixtures, and scans outgoing changes for leaked values."
     ],
     [
       "Notification repair",
