@@ -1,0 +1,123 @@
+# Checks or applies the repository settings kept in .github/settings/: the
+# branch ruleset (dev, stage and main), the release tag ruleset, the deployment
+# environments (with their branch and tag rules, and the required reviewer of
+# the repo-settings environment), the code scanning setup (default setup off, so
+# the pinned codeql job in security.yml uploads the results). It only reads the
+# dependency graph state and never changes it. It runs by hand only, from main.
+#
+# The default mode is check, a dry run that only prints the differences. Apply
+# prints the planned changes with a diff for each ruleset, then writes them, then
+# checks again. The job waits in the repo-settings environment for its required
+# reviewer before either mode starts.
+#
+# The job reads its token from the repo-settings environment (secret
+# REPO_SETTINGS_TOKEN). The token is a fine-grained personal access token that
+# belongs to a repository admin, is limited to this one repository and has an
+# expiry. Permissions, per GitHub's published fine-grained permission data:
+#   Metadata: read (every fine-grained token has it; GET rulesets needs only it).
+#   Administration: read and write. Write covers the PUT, POST and DELETE calls:
+#     creating, updating and deleting rulesets, PUT on environments and their
+#     deployment branch policies, and changing the code scanning default setup.
+#   Actions: read. GET environments and their deployment branch policies.
+#   Environments: read. Used to list environment secrets and variables (names
+#     only) for the presence checks; the script never writes them.
+#   Contents: read. Needed by the read-only dependency-graph/sbom probe. Only the
+#     meaning of its 404 while the graph is off stays unconfirmed.
+#   Secrets: read and write. Read lists and write deletes, only so that the
+#     repository Cloudflare secret can be listed and removed.
+# The script does not turn the dependency graph or Dependabot alerts on. It only
+# reports the graph state (a 404 from dependency-graph/sbom is read as off); that
+# is an action needed line, not drift, so it neither fails the run nor blocks the
+# branch ruleset. Administration
+# write is a broad permission: keep the token out of files and logs, and revoke
+# it when it expires.
+#
+# Never locked out: the rulesets restrict deletion and force-push only on dev,
+# stage and main, which Prune one branch and Cut release already refuse by name,
+# and tags v* cannot be updated or deleted but can still be created, which is
+# what Cut release does with its own token.
+#
+# First run, in this order: (1) open a pull request into dev and wait until every
+# required check has reported on it, because a required check that has never run
+# blocks every merge; (2) run in check mode; (3) run apply; (4) run check again
+# and confirm that a new pull request shows all eight required checks.
+name: Repository settings
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check is a dry run that prints the differences; apply also writes the settings
+        type: choice
+        options:
+          - check
+          - apply
+        default: check
+      remove_repository_secrets:
+        description: With apply, remove the repository Cloudflare secret; refused unless dev, stage and production each hold their own
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: repo-settings
+  cancel-in-progress: false
+
+jobs:
+  settings:
+    name: Check or apply repository settings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: repo-settings
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse anything but main
+        env:
+          REMOVE: ${{ inputs.remove_repository_secrets }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error title=Wrong branch::This workflow runs only from main."
+            exit 1
+          fi
+          if [[ "$REMOVE" == "true" && "$MODE" != "apply" ]]; then
+            echo "::error title=Wrong mode::Removing repository secrets needs the apply mode."
+            exit 1
+          fi
+
+      - name: Require the settings token
+        env:
+          HAS_TOKEN: ${{ secrets.REPO_SETTINGS_TOKEN != '' }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$HAS_TOKEN" != "true" ]]; then
+            echo "::error title=Missing settings token::Add the REPO_SETTINGS_TOKEN secret to the repo-settings environment."
+            exit 1
+          fi
+
+      - name: Check out the repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Tool versions
+        run: |
+          set -Eeuo pipefail
+          gh --version
+          jq --version
+
+      - name: Check or apply
+        env:
+          GH_TOKEN: ${{ secrets.REPO_SETTINGS_TOKEN }}
+          MODE: ${{ inputs.mode }}
+          REMOVE: ${{ inputs.remove_repository_secrets }}
+        run: |
+          set -Eeuo pipefail
+          args=("--$MODE" "--repo" "$GITHUB_REPOSITORY")
+          if [[ "$REMOVE" == "true" ]]; then
+            args+=("--remove-repository-secrets")
+          fi
+          scripts/repo-settings.sh "${args[@]}"
