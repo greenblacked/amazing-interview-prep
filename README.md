@@ -96,11 +96,11 @@ These are the only manual steps. The owner adds them in the repository settings,
 
 | Where | Name | Kind | What it needs |
 | --- | --- | --- | --- |
-| Environment `repo-settings` (create it) | `REPO_SETTINGS_TOKEN` | secret | A fine-grained personal access token of a repository administrator, limited to this repository, with an expiry. Permissions: Metadata read; Administration read and write; Environments read; Contents read (the read-only dependency graph probe); Secrets read and write (only to remove the repository Cloudflare secret). |
+| Environment `repo-settings` (create it) | `REPO_SETTINGS_TOKEN` | secret | A fine-grained personal access token of a repository administrator, limited to this repository, with an expiry. Permissions: Metadata read; Administration read and write; Actions read (GET environments and their deployment branch policies); Environments read; Contents read (the read-only dependency graph probe); Secrets read and write (only to remove the repository Cloudflare secret). |
 | Environments `dev`, `stage` and `production` | `CLOUDFLARE_API_TOKEN` | secret | The Cloudflare token described under Deployment. |
 | Environments `dev`, `stage` and `production` | `CLOUDFLARE_ACCOUNT_ID` | variable, optional | The account ID; without it the account comes from the zone lookup. |
 
-Administration write is broad, so keep the token out of files and logs and let it expire. What GitHub's documentation confirms: Administration covers rulesets, environments and their deployment branch policies, and the code scanning default setup; Environments covers environment secrets. Not confirmed, so check the documentation before relying on it: which permission listing environment variables needs, whether deleting a repository secret needs Secrets write, and what `dependency-graph/sbom` (404) means while the graph is off. The script only reads the dependency graph state and never turns it on.
+Administration write is broad, so keep the token out of files and logs and let it expire. What GitHub's published permission data confirms: Administration write covers the PUT, POST and DELETE calls for rulesets, environments and their deployment branch policies, and the code scanning default setup; Actions read covers the GETs of environments and their deployment branch policies; GET rulesets needs only Metadata; Environments read covers listing environment secrets and variables; deleting a repository secret needs Secrets write (listing needs Secrets read); `dependency-graph/sbom` needs Contents read. Only the meaning of its 404 while the graph is off stays unconfirmed. The script only reads the dependency graph state and never turns it on.
 
 ### First apply and removing the repository secret
 
