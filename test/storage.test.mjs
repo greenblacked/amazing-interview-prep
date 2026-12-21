@@ -470,3 +470,14 @@ test("listAttempts filters by pair, sorts newest first and defaults archived to 
   assert.deepEqual(listAttempts(null, "coding", "Senior"), []);
   assert.equal(history[1].archived, undefined);
 });
+
+test("persistRecord saves without Web Locks and reports a failed write", async () => {
+  const { persistRecord } = await import("../public/storage.mjs");
+  const storage = memoryStorage();
+  const session = { attempt: 1, deadlineAt: 1000, questions: [{ notes: "kept" }] };
+  assert.equal(persistRecord(storage, "coding:Mid-level", session), true);
+  assert.equal(readRecord(storage, "coding:Mid-level").session.questions[0].notes, "kept");
+  assert.equal(readRecord(storage, "coding:Mid-level").nextAttempt, 2);
+  const blocked = { getItem: () => null, setItem: () => { throw new Error("quota"); } };
+  assert.equal(persistRecord(blocked, "coding:Mid-level", session), false);
+});

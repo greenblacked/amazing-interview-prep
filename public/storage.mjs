@@ -285,3 +285,12 @@ export function listAttempts(history, track, level) {
     })
     .map(({ e }) => ({ ...e, archived: e.archived === true }));
 }
+
+export function persistRecord(storage, key, session) {
+  try {
+    writeRecord(storage, key, session);
+    return true;
+  } catch {
+    return false;
+  }
+}

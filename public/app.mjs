@@ -20,7 +20,7 @@ import {
 
 import {
   readRecord,
-  writeRecord,
+  persistRecord,
   readHistory,
   archiveAttempt,
   readAttempt,
@@ -31,6 +31,7 @@ import {
   HISTORY_LIMIT,
   ARCHIVE_LIMIT,
 } from "./storage.mjs";
+import { initThemeSwitch } from "./theme.mjs";
 import { briefFor, criteriaFor, SCORE_LABELS, trackTag, PACE_LABELS, paceState, formatClock, formatDuration, shapeFor } from "./prep.mjs";
 import { summarize, toMarkdown, historyEntry, attemptSummary, localDate, readiness, addTime, wordCount, isOverTime } from "./debrief.mjs";
 
@@ -72,12 +73,13 @@ function setSaveState(text) {
 
 function persist() {
   const key = recordKey(session.track, session.level);
-  try {
-    if (!navigator.locks) throw new Error("Persistent editing unavailable");
-    writeRecord(localStorage, key, session);
+  let saved = false;
+  // Reading the localStorage getter can throw when site data is blocked.
+  try { saved = persistRecord(localStorage, key, session); } catch { saved = false; }
+  if (saved) {
     memoryRecords.delete(key);
     setSaveState("Saved on this device");
-  } catch {
+  } else {
     memoryRecords.set(key, { session, nextAttempt: session.attempt + 1 });
     setSaveState("Only in this tab · copy notes before closing");
   }
@@ -253,14 +255,18 @@ function renderBrief() {
 function radioKeyHandler(selector, button) {
   return (event) => {
     if (
-      !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+      !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)
     )
       return;
     event.preventDefault();
     const list = [...button.parentElement.querySelectorAll(selector)];
-    const delta = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
-    const next =
-      list[(list.indexOf(button) + delta + list.length) % list.length];
+    let next;
+    if (event.key === "Home") next = list[0];
+    else if (event.key === "End") next = list[list.length - 1];
+    else {
+      const delta = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
+      next = list[(list.indexOf(button) + delta + list.length) % list.length];
+    }
     next.click();
   };
 }
@@ -519,12 +525,6 @@ function renderQuestion() {
     const text = document.createElement("p");
     text.textContent = paragraph;
     answerBody.append(text);
-  }
-  if (answer?.levelNote) {
-    const note = document.createElement("p");
-    note.className = "answer-level-note";
-    note.textContent = answer.levelNote;
-    answerBody.append(note);
   }
   const examples = examplesFor(session.track, question);
   fillList("#prompt-examples-list", examples);
@@ -1234,3 +1234,4 @@ for (const t of tracks) {
 }
 
 renderSelectors();
+initThemeSwitch();

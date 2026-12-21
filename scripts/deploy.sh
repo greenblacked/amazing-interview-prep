@@ -25,7 +25,9 @@ if [[ "$environment" == production ]]; then
 fi
 output=$(mktemp)
 trap 'rm -f "$output"' EXIT
-printf '\n/*\n  X-Robots-Tag: noindex, nofollow\n' >>public/_headers
+if ! grep -qx '  X-Robots-Tag: noindex, nofollow' public/_headers; then
+  printf '\n/*\n  X-Robots-Tag: noindex, nofollow\n' >>public/_headers
+fi
 WRANGLER_OUTPUT_FILE_PATH="$output" "$wrangler" preview --name "$environment" --tag "$revision"
 worker=$(jq -er '.name' wrangler.json)
 url=$(jq -ser --arg prefix "https://$environment-$worker." '
