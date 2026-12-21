@@ -432,3 +432,22 @@ test("notesFileName builds a safe dated name", () => {
   assert.equal(notesFileName({ track: "coding", level: "Senior" }),
     "interview-notes-coding-senior-undated.md");
 });
+
+test("session items carry stable unique ids, with follow-ups suffixed", async () => {
+  const { questions } = await import("../public/bank.mjs");
+  const session = createSession({
+    track: "coding",
+    level: "Senior",
+    cases: questions("coding", "Senior"),
+    attempt: 0,
+    now: 0,
+  });
+  const discussion = session.questions.filter(q => q.kind === "Discussion");
+  const followUps = session.questions.filter(q => q.kind === "Follow-up");
+  assert.equal(discussion.length, 4);
+  assert.equal(followUps.length, 4);
+  assert.ok(discussion.every(q => /^oral-[a-z0-9-]+$/.test(q.id)));
+  assert.ok(followUps.every(q => q.id.endsWith("-follow-up")));
+  assert.equal(session.questions.length, 12);
+  assert.equal(new Set(session.questions.map(q => q.id)).size, 12);
+});

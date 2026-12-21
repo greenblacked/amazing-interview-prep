@@ -55,7 +55,7 @@ export function createSession({
     safeAttempt % 2 === 0 ? groupSize : cases.length,
   );
   const ordered = shuffled(group, hashSeed(`${track}/${level}/${safeAttempt}`));
-  const oralPool = discussionRounds(track);
+  const oralPool = discussionRounds(track, level);
   const deck = shuffled(oralPool, hashSeed(`oral/${track}/${level}`));
   const offset = (safeAttempt * 4) % deck.length;
   const rounds = shuffled(deck.slice(offset, offset + 4), hashSeed(`order/${safeAttempt}`));
@@ -64,19 +64,10 @@ export function createSession({
     "Mid-level": "Compare two plausible answers and explain your choice.",
     Senior: "Identify the assumption that matters most and what evidence would change your decision.",
   };
-  const discussion = rounds.flatMap(round => {
-    const r = Array.isArray(round)
-      ? { title: round[0], opening: round[1], followUp: round[2], rubric: round[3] }
-      : round;
-    const { title, opening, followUp, rubric } = r;
-    const ids = typeof r.id === "string"
-      ? [{ id: r.id, roundId: r.id }, { id: r.id + "-follow-up", roundId: r.id }]
-      : [{}, {}];
-    return [
-      { ...ids[0], title, prompt: opening, rubric, kind: "Discussion", minutes: 5 },
-      { ...ids[1], title: title + " follow-up", prompt: followUp + " " + followUpDepth[level], rubric, kind: "Follow-up", minutes: 5 },
-    ];
-  });
+  const discussion = rounds.flatMap(({ id, title, opening, followUp, rubric }) => [
+    { id, roundId: id, title, prompt: opening, rubric, kind: "Discussion", minutes: 5 },
+    { id: id + "-follow-up", roundId: id, title: title + " follow-up", prompt: followUp + " " + followUpDepth[level], rubric, kind: "Follow-up", minutes: 5 },
+  ]);
   const practical = ordered.slice(0, 4).map(item => ({ ...item, kind: "Practical", minutes: 20 }));
   const durationMs = SESSION_MINUTES * 60_000;
   const isTimedSession = timed !== false;
