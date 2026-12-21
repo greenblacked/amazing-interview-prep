@@ -2,8 +2,8 @@
 # branch ruleset (dev, stage and main), the release tag ruleset, the deployment
 # environments (with their branch and tag rules, and the required reviewer of
 # the repo-settings environment), the code scanning setup (default setup off, so
-# the pinned codeql job in security.yml uploads the results) and the dependency
-# graph, which a dependency review job added later needs. It runs by hand only, from main.
+# the pinned codeql job in security.yml uploads the results). It only reads the
+# dependency graph state and never changes it. It runs by hand only, from main.
 #
 # The default mode is check, a dry run that only prints the differences. Apply
 # prints the planned changes with a diff for each ruleset, then writes them, then
@@ -18,23 +18,17 @@
 #   Administration: read and write. Confirmed for creating, updating and deleting
 #     rulesets, for PUT on environments and their deployment branch policies,
 #     and for changing the code scanning default setup.
-#   Environments: read and write. Confirmed for environment secrets (list,
-#     public key, put, delete) and used for the presence checks.
-#   Variables: read. Confirmed for repository variables; whether environment
-#     variables need Variables or Environments read is not confirmed, and both
-#     are granted.
-#   Contents: read. Used by the dependency-graph/sbom probe and the later
-#     dependency-graph/compare call of dependency review; documented as the
-#     permission the SBOM endpoint needs, not confirmed from this session.
+#   Environments: read. Used to list environment secrets and variables (names
+#     only) for the presence checks; the script never writes them.
+#   Contents: read. Used by the read-only dependency-graph/sbom probe;
+#     documented as the permission the SBOM endpoint needs, not confirmed from
+#     this session.
 #   Secrets: read and write, only so that the repository Cloudflare secret can be
 #     listed and removed. That a repository secret delete needs Secrets write is
 #     expected but not confirmed.
-# Not confirmed in the documentation: any REST call that switches the dependency
-# graph on (the script enables Dependabot alerts and re-reads the graph, which
-# needs Administration write as far as known), and the meaning of a 404 from
-# dependency-graph/sbom or a 403 from dependency-graph/compare. Apply reports a
-# dependency graph that stays off instead of assuming it is on; that is an
-# action needed line, not drift, so it neither fails the run nor blocks the
+# The script does not turn the dependency graph or Dependabot alerts on. It only
+# reports the graph state (a 404 from dependency-graph/sbom is read as off); that
+# is an action needed line, not drift, so it neither fails the run nor blocks the
 # branch ruleset. Administration
 # write is a broad permission: keep the token out of files and logs, and revoke
 # it when it expires.

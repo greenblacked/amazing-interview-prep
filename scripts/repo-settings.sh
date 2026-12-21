@@ -4,9 +4,9 @@
 # .github/settings/: the branch ruleset, the release tag ruleset, the four
 # deployment environments (deployment rules and, where the file lists them,
 # required reviewers, plus a check that each holds its secrets and variables),
-# the code scanning default setup and the dependency graph. It also reports
-# repository-level secrets that environments now replace, and can remove the
-# removable ones once every environment holds its own.
+# the code scanning default setup. It reports the dependency graph state (read
+# only, never changed) and repository-level secrets that environments now
+# replace, and can remove the removable ones once every environment holds its own.
 #
 # --check never writes. --apply first prints what differs (the planned changes,
 # with a diff for each ruleset), then writes, then runs the full check again.
@@ -85,8 +85,8 @@ Compares (--check) or enforces (--apply) the GitHub repository settings kept in
 Options:
   --check          Report drift between the files and the repository.
   --apply          Print what would change, then create or update
-                   environments, rulesets, the code scanning setup and the
-                   dependency graph, then run the full check again.
+                   environments, rulesets and the code scanning setup, then
+                   run the full check again.
   --repo OWNER/NAME
                    Repository to use. Default: the repository of the current
                    directory (gh repo view).
@@ -522,31 +522,6 @@ check_dependency_graph() {
   esac
 }
 
-# GitHub's REST documentation was not confirmed to offer a call that switches the
-# dependency graph on. This enables Dependabot alerts (PUT vulnerability-alerts,
-# which needs the graph) and then re-reads the sbom probe; whether that turns the
-# graph on is unconfirmed, so a graph that stays off is reported, not assumed.
-apply_dependency_graph() {
-  local want state attempt
-  want=$(jq -r '.dependency_graph // "unmanaged"' "$SETTINGS_DIR/code-scanning.json")
-  [[ "$want" == enabled ]] || return 0
-  state=$(dependency_graph_state)
-  if [[ "$state" == on ]]; then
-    log "apply: dependency graph is already on"
-    return 0
-  fi
-  log "apply: enabling Dependabot alerts so the dependency graph is on"
-  if ! gh api -X PUT "repos/$repo/vulnerability-alerts" </dev/null >/dev/null 2>&1; then
-    warn "cannot enable Dependabot alerts; turn the dependency graph on in the repository security settings"
-    return 0
-  fi
-  for ((attempt = 1; attempt <= 6; attempt++)); do
-    [[ "$(dependency_graph_state)" == on ]] && return 0
-    sleep 5
-  done
-  warn "the dependency graph is still off; turn it on in the repository security settings"
-}
-
 # ------------------------------------------------------ repository secrets
 
 # Prints the names of the repository-level secrets. Returns 1 when the list
@@ -664,7 +639,6 @@ apply_all() {
     apply_environment "$name"
   done < <(env_names)
   apply_code_scanning
-  apply_dependency_graph
   # The tag ruleset and the secret removal do not depend on the scanners, so they
   # run before the gate; the branch ruleset runs only when the gate passes.
   apply_ruleset "$SETTINGS_DIR/ruleset-release-tags.json"
