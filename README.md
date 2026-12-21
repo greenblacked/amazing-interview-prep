@@ -27,21 +27,25 @@ npm run dev
 
 Open the local URL printed by Wrangler. Only the static files under `public/` are served. The app has no runtime package dependencies, backend, analytics, or AI API billing.
 
-## First deployment
+## Deployment
 
-One Worker named `amazing-interview-prep` hosts production and two named Worker Previews, `dev` and `stage`. The production hostname is **interview.szolotov.com**. With the source on GitHub and the main, stage, and dev branches present, add **CLOUDFLARE_API_TOKEN** under repository Settings → Secrets and variables → Actions → Repository secrets. Use a Workers deployment token scoped to your Cloudflare account and the szolotov.com zone. It needs product-level Workers Admin to deploy the Worker and its previews, Workers Routes Write for domain binding, and Zone Read for account discovery. Optionally set CLOUDFLARE_ACCOUNT_ID if using a token without zone listing. The zone must be active and the three hostnames below must be available for Worker custom domains.
+One Worker named `amazing-interview-prep` hosts production and two named Worker Previews, `dev` and `stage`. The production hostname is **interview.szolotov.com**. The zone must be active and the three hostnames below must be available for Worker custom domains.
 
-After credentials are added, the scheduled Deploy workflow on main attempts first deployment every two hours at minute 23 UTC. GitHub controls the actual start time. For immediate execution, run **Actions → Deploy → Run workflow** on main. Bootstrap deploys the selected main revision to production. Once Wrangler succeeds, CI creates the dev preview, followed by stage. Each preview must serve its expected Git SHA and homepage on its named workers.dev URL. The custom domains remain configured for browser access. Branch pushes defer deployment until bootstrap publishes v1.0.0. A successful bootstrap publishes the v1.0.0 GitHub release and tag. Subsequent scheduled checks exit after finding the initial release.
+Add **CLOUDFLARE_API_TOKEN** as a secret in each GitHub environment (`dev`, `stage` and `production`) under Settings → Environments, and optionally the variable `CLOUDFLARE_ACCOUNT_ID` (without it the account comes from the zone lookup). Use a Workers deployment token scoped to your Cloudflare account and the szolotov.com zone. It needs product-level Workers Admin to deploy the Worker and its previews, Workers Routes Write for domain binding, and Zone Read for account discovery. A repository-level `CLOUDFLARE_API_TOKEN` secret still works while the environments get their own, and an environment secret takes precedence over it. A deploy fails with a clear message when neither exists.
+
+Pushes to `dev` and `stage` deploy those previews, and a `vMAJOR.MINOR.PATCH` tag deploys production. There is no scheduled or main-branch deployment: the first release already exists. Each preview must serve its expected Git SHA and homepage on its named workers.dev URL, and the custom domains remain configured for browser access.
 
 | Environment | Source | Hostname |
 | --- | --- | --- |
 | Development | dev | dev.interview.szolotov.com |
 | Staging | stage | stage.interview.szolotov.com |
-| Production | initial main bootstrap, then vMAJOR.MINOR.PATCH tags on the current stage-to-main merge commit | interview.szolotov.com |
+| Production | vMAJOR.MINOR.PATCH tags on the current stage-to-main merge commit | interview.szolotov.com |
 
 ## Changes and releases
 
-Open feature PRs against dev. Promote dev to stage, then stage to main. PR validation runs session tests and a Wrangler dry run. After bootstrap, promotion PRs also verify that the source preview serves the exact PR head SHA and homepage. A newer PR revision cancels its older validation run. Use Actions → CI → Run workflow to recheck a branch manually. Tagged releases smoke-test the production workers.dev hostname. Deployment jobs rerun validation on the exact revision before using credentials. GitHub branch protection is an external repository setting. Set the CI validate check as required if branch rules are available for the repository.
+Open feature PRs against dev. Promote dev to stage, then stage to main. CI runs three checks. `validate` runs the session tests and a Wrangler dry run, then repeats the dry run after an install without package install scripts, the mode the deploy job uses. `promotion` passes at once for a PR into dev. For a PR into stage or main it waits for the source branch's Deploy run to succeed, which can take about 20 minutes, then verifies that the preview serves the exact PR head SHA, the homepage, the Content-Security-Policy header and the JavaScript and CSS content types. `lint` runs actionlint and shellcheck. A newer PR revision cancels its older run, and branch pushes are never cancelled. Use Actions → CI → Run workflow to recheck a branch manually. Deployment first reruns validation on the exact revision in a job without credentials, and only then starts the job that holds them. GitHub branch protection is an external repository setting. Set the CI `validate`, `promotion` and `lint` checks as required if branch rules are available for the repository.
+
+Tagged production deploys record the active Worker version first, verify the workers.dev hostname with bounded retries, and roll back to the recorded version automatically if the deploy or that check fails. The custom domain check only warns. A failed, cancelled or rolled-back tagged deploy opens or updates a "Production deploy failed" issue that links the run.
 
 The Strip PR attribution workflow removes tool footers and every Co-authored-by line from pull request bodies, and fails a PR into dev, stage or main whose commits carry a Co-authored-by trailer (make "No co-author trailers in commits" a required check in branch rules to block the merge); run it by hand with a PR number to clean one that is already open or merged.
 
@@ -49,7 +53,7 @@ After promoting stage to main, run **Actions → Cut release → Run workflow** 
 
 An unmerged stale branch is removed by running **Actions → Prune one branch → Run workflow** on main with the branch name and its expected tip SHA. Leave dry_run ticked first to see the plan, then untick it to delete. The workflow refuses main, stage, dev, protected branches, branches with an open pull request and any branch whose tip differs from the given SHA.
 
-To restore service, use the production Worker's Deployments page in Cloudflare to roll back to the previous healthy version. Verify its revision and homepage, then revert the faulty change through dev, stage, and main and cut a new patch release with Cut release, entering the next patch version (vX.Y.Z+1) as version. The bootstrap scheduler idles after v1.0.0 is recorded.
+Rollback is automatic when a tagged deploy fails its check. To ship a fix, revert the faulty change through dev, stage and main and cut a patch release with Cut release, entering the next patch version (vX.Y.Z+1) as version. A cancelled run can only attempt the rollback on a best-effort basis, so after one, check which revision is live with the `revision.txt` command below. If it is not the revision you expect, roll back to the previous healthy version on the production Worker's Deployments page in Cloudflare, or re-run the Deploy run that the issue links.
 
 ```sh
 curl -fsS https://interview.szolotov.com/revision.txt
