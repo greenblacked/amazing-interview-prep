@@ -983,8 +983,12 @@ dialog[open] {
 
 #editor-message {
   margin-top: var(--s3);
-  color: var(--urgent);
+  color: var(--ink);
   font-size: var(--fs-base);
+}
+
+#editor-message[data-tone="error"] {
+  color: var(--danger);
 }
 
 #editor-message:empty {
@@ -1045,6 +1049,10 @@ dialog[open] {
   font-family: var(--sans);
   font-size: var(--fs-sm);
   color: var(--muted);
+}
+
+.history-button {
+  margin-top: var(--s2);
 }
 
 /* ---------- Session view ---------- */
@@ -1235,6 +1243,20 @@ dialog[open] {
 #notes-input[readonly],
 .review-input[readonly] {
   background-color: var(--surface-2);
+}
+
+.download-status {
+  flex-basis: 100%;
+  font-size: var(--fs-2xs);
+}
+
+.download-status:empty {
+  flex-basis: 0;
+}
+
+.notes-card > .debrief-text {
+  width: calc(100% - 2 * var(--s4));
+  margin: var(--s3) var(--s4);
 }
 
 #timer-progress {
@@ -1557,6 +1579,11 @@ dialog[open] {
   color: var(--muted);
 }
 
+#save-state[data-tone="error"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .notes-intro {
   padding: 0 var(--s4) var(--s3);
   font-size: var(--fs-sm);
@@ -1671,6 +1698,19 @@ dialog[open] {
   color: var(--muted);
 }
 
+.archive-status {
+  margin-top: var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--amber);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+}
+
+.archive-status:empty {
+  display: none;
+}
+
 .debrief {
   margin-top: var(--s6);
 }
@@ -1776,6 +1816,27 @@ dialog[open] {
   color: var(--muted);
 }
 
+.dq-notes {
+  grid-column: 2;
+  display: grid;
+  gap: var(--s1);
+  margin-top: var(--s2);
+}
+
+.dq-note-label {
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.dq-note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+}
+
 .dq-flags {
   grid-column: 2;
   display: flex;
@@ -1791,7 +1852,8 @@ dialog[open] {
   font-weight: 600;
 }
 
-.dq-flag[data-flag="stuck"] {
+.dq-flag[data-flag="stuck"],
+.dq-flag[data-flag="expired"] {
   background: var(--urgent-soft);
   color: var(--urgent);
 }
@@ -1802,7 +1864,8 @@ dialog[open] {
   color: var(--amber);
 }
 
-.dq-flag[data-flag="empty"] {
+.dq-flag[data-flag="empty"],
+.dq-flag[data-flag="summary"] {
   background: transparent;
   color: var(--muted);
   border-color: var(--control);
@@ -1843,6 +1906,83 @@ dialog[open] {
 .privacy-note {
   margin-top: var(--s4);
   font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* ---------- History view ---------- */
+.history-card h1 {
+  font-family: var(--serif);
+  font-size: var(--fs-title);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+.history-context {
+  margin-top: var(--s2);
+  color: var(--muted);
+}
+
+.history-status {
+  margin-top: var(--s3);
+}
+
+.history-status:empty {
+  display: none;
+}
+
+.history-list {
+  margin: var(--s5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s3) var(--s4);
+  padding-block: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+
+.history-main {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.history-date {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+
+.history-meta {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.history-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.history-delete {
+  color: var(--danger);
+}
+
+.history-cap {
+  margin-top: var(--s4);
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -2182,6 +2322,11 @@ dialog[open] {
     forced-color-adjust: auto;
   }
 
+  #save-state[data-tone="error"] {
+    color: CanvasText;
+    text-decoration: underline;
+  }
+
   .track-option[aria-checked="true"] {
     outline: 3px solid Highlight;
     outline-offset: 2px;
@@ -2298,13 +2443,24 @@ dialog[open] {
   #plan-now,
   #time-warning,
   #time-up,
+  #download-notes,
+  #download-status,
+  #notes-export,
   .leave-hint,
   #pause-button,
+  .history-actions,
+  #history-status,
+  #archive-status,
+  #history-back,
   .finish-actions,
   .debrief-export,
   .site-footer,
   .skip-link {
     display: none !important;
+  }
+
+  .dq-notes {
+    color: CanvasText;
   }
 
   body,

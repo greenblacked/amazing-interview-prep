@@ -149,3 +149,56 @@ test("scripts never use inline styles or HTML strings", () => {
     assert.doesNotMatch(source, /\.style\b|innerHTML|insertAdjacentHTML/, name);
   }
 });
+
+function tagOf(id) {
+  const match = html.match(new RegExp(`<[a-z0-9]+\\b[^>]*\\bid="${id}"[^>]*>`));
+  assert.ok(match, `#${id} is missing`);
+  return match[0];
+}
+
+test("the past attempts view starts hidden with a focusable heading, a list and a way back", () => {
+  assert.match(tagOf("history-view"), /\bhidden\b/);
+  const start = html.indexOf('<section id="history-view"');
+  const view = html.slice(start, html.indexOf("</section>", start));
+  assert.match(view, /<h1 id="history-title" tabindex="-1">/);
+  for (const id of ["history-list", "history-empty", "history-back"]) {
+    assert.ok(view.includes(`id="${id}"`), id);
+  }
+});
+
+test("the confirm dialog has a hidden extra button between cancel and accept", () => {
+  assert.match(tagOf("confirm-extra"), /\bhidden\b/);
+  const cancel = html.indexOf('id="confirm-cancel"');
+  const extra = html.indexOf('id="confirm-extra"');
+  const accept = html.indexOf('id="confirm-accept"');
+  assert.ok(cancel !== -1 && cancel < extra && extra < accept);
+});
+
+test("the archive status is a status region that follows the finish stats", () => {
+  assert.match(html, /id="finish-stats"><\/div>\s*<p id="archive-status"[^>]*role="status"/);
+});
+
+test("the notes column holds the download button, its status and the hidden export field", () => {
+  const start = html.indexOf('class="notes-column"');
+  assert.ok(start !== -1);
+  const column = html.slice(start, html.indexOf("</aside>", start));
+  assert.match(column, /<button id="download-notes" type="button"/);
+  assert.match(column, /<span id="download-status"[^>]*role="status"/);
+  const area = column.match(/<textarea\b[^>]*id="notes-export"[^>]*>/);
+  assert.ok(area);
+  assert.match(area[0], /\breadonly\b/);
+  assert.match(area[0], /\bhidden\b/);
+});
+
+test("the finish heading keeps its static description and gains an id", () => {
+  assert.match(html, /<h1 tabindex="-1" aria-describedby="finish-summary"/);
+  assert.match(html, /<h1 tabindex="-1" aria-describedby="finish-summary" id="finish-title">/);
+});
+
+test("the finish view starts in live mode", () => {
+  assert.match(tagOf("finish-view"), /\bdata-mode="live"/);
+});
+
+test("the app never strips the finish heading description", () => {
+  assert.ok(!appSource.includes('removeAttribute("aria-describedby")'));
+});

@@ -20,30 +20,81 @@ import {
   warningText,
   documentTitle,
   leaveHint,
+  notesFileName,
   APP_TITLE,
 } from "./session.mjs";
 
-import { readRecord, persistRecord, readHistory, appendHistory } from "./storage.mjs";
+import {
+  readRecord,
+  persistRecord,
+  readLastActive,
+  writeLastActive,
+  RECORD_PREFIX,
+  readHistory,
+  archiveAttempt,
+  readAttempt,
+  deleteAttempt,
+  ensureArchived,
+  hasAttempt,
+  listAttempts,
+  HISTORY_LIMIT,
+  ARCHIVE_LIMIT,
+} from "./storage.mjs";
 import { initThemeSwitch } from "./theme.mjs";
 import { briefFor, criteriaFor, SCORE_LABELS, trackTag, paceState, PACE_LABELS, LEVEL_SUMMARIES, formatClock, formatDuration, shapeFor } from "./prep.mjs";
-import { summarize, toMarkdown, historyEntry, readiness, addTime, wordCount, isOverTime } from "./debrief.mjs";
+import { summarize, toMarkdown, historyEntry, attemptSummary, localDate, readiness, addTime, wordCount, isOverTime } from "./debrief.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const welcomeView = $("#welcome-view");
 const sessionView = $("#session-view");
 const finishView = $("#finish-view");
+const historyView = $("#history-view");
 let releaseEditor;
 const reducedMotion = typeof matchMedia === "function"
   ? matchMedia("(prefers-reduced-motion: reduce)")
   : { matches: true };
 const memoryRecords = new Map();
-let activeTrack = tracks[0]?.slug;
-let activeLevel = levels[1] ?? levels[0];
+function deviceStorage() {
+  try { return window.localStorage ?? null; } catch { return null; }
+}
+const lastActive = readLastActive(deviceStorage(), { tracks: tracks.map(t => t.slug), levels });
+let activeTrack = lastActive?.track ?? tracks[0]?.slug;
+let activeLevel = lastActive?.level ?? levels[1] ?? levels[0];
+
+function rememberActive() {
+  writeLastActive(deviceStorage(), activeTrack, activeLevel);
+}
+let activeTimed = true;
+let lastShown = null;
 let session = null;
 let timerHandle = null;
 let enteredAt = null;
 let lastWarning = null;
-let activeTimed = true;
+let saveState = "";
+let unloadGuard = false;
+
+function onBeforeUnload(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function setUnloadGuard(on) {
+  if (on === unloadGuard) return;
+  unloadGuard = on;
+  if (on) window.addEventListener("beforeunload", onBeforeUnload);
+  else window.removeEventListener("beforeunload", onBeforeUnload);
+}
+
+function hasUnsavedRecords() {
+  return [...memoryRecords.values()].some(r => r?.session);
+}
+
+function setEditorMessage(text = "", tone = "") {
+  const message = $("#editor-message");
+  message.textContent = text;
+  if (tone) message.dataset.tone = tone;
+  else delete message.dataset.tone;
+}
 
 function setTitle(text) {
   if (document.title !== text) document.title = text;
@@ -55,22 +106,30 @@ function loadRecord(key) {
   catch { return { nextAttempt: 0 }; }
 }
 
-function setSaveState(text) {
-  const el = $("#save-state");
-  if (el.textContent !== text) el.textContent = text;
+function setSaveState(state) {
+  if (state !== saveState) {
+    saveState = state;
+    const el = $("#save-state");
+    if (state === "saved") {
+      el.textContent = "Saved on this device";
+      delete el.dataset.tone;
+    } else {
+      el.textContent = "Not saved on this device. Download your notes before you close this tab.";
+      el.dataset.tone = "error";
+    }
+  }
+  setUnloadGuard(hasUnsavedRecords());
 }
 
 function persist() {
   const key = recordKey(session.track, session.level);
-  let saved = false;
-  // Reading the localStorage getter can throw when site data is blocked.
-  try { saved = persistRecord(localStorage, key, session); } catch { saved = false; }
-  if (saved) {
+  const storage = deviceStorage();
+  if (storage && persistRecord(storage, key, session)) {
     memoryRecords.delete(key);
-    setSaveState("Saved on this device");
+    setSaveState("saved");
   } else {
     memoryRecords.set(key, { session, nextAttempt: session.attempt + 1 });
-    setSaveState("Only in this tab · copy notes before closing");
+    setSaveState("memory");
   }
 }
 
@@ -90,11 +149,11 @@ async function editSession(resume = false) {
   if (!navigator.locks) return enter();
   await navigator.locks.request("interview:editor:" + key, { ifAvailable: true }, async lock => {
     if (!lock) {
-      $("#editor-message").textContent = "This session is open in another tab. Return to its overview to edit here.";
+      setEditorMessage("This session is open in another tab. Return to its overview to edit here.", "error");
       return;
     }
     if (key !== recordKey() || welcomeView.hidden) return;
-    $("#editor-message").textContent = "";
+    setEditorMessage();
     const closed = new Promise(resolve => { releaseEditor = resolve; });
     try {
       await enter();
@@ -133,6 +192,7 @@ function renderSelectors() {
     button.append(title, small);
     button.addEventListener("click", () => {
       activeTrack = track.slug;
+      rememberActive();
       renderSelectors();
       $('#track-grid [aria-checked="true"]').focus();
     });
@@ -154,6 +214,7 @@ function renderSelectors() {
     button.textContent = level;
     button.addEventListener("click", () => {
       activeLevel = level;
+      rememberActive();
       renderSelectors();
       $('#level-picker [aria-checked="true"]').focus();
     });
@@ -220,6 +281,10 @@ function renderBrief() {
   fillList("#brief-pitfalls", brief.pitfalls);
   let history = [];
   try { history = readHistory(localStorage); } catch {}
+  const past = listAttempts(history, activeTrack, activeLevel).length;
+  const historyButton = $("#history-button");
+  historyButton.hidden = past === 0;
+  historyButton.textContent = `Past attempts (${past})`;
   const r = readiness(history, activeTrack, activeLevel);
   const line = $("#brief-history");
   if (r.sessions === 0) {
@@ -253,7 +318,7 @@ function radioKeyHandler(selector, button) {
 }
 
 function renderResumeCallout() {
-  $("#editor-message").textContent = "";
+  setEditorMessage();
   const callout = $("#resume-callout");
   const list = [];
   for (const t of tracks) for (const lvl of levels) {
@@ -305,6 +370,7 @@ function showView(view) {
   welcomeView.hidden = view !== "welcome";
   sessionView.hidden = view !== "session";
   finishView.hidden = view !== "finish";
+  historyView.hidden = view !== "history";
   const section = document.getElementById(view + "-view");
   if (view !== "session") section.querySelector("h1").focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -332,35 +398,50 @@ function closeDialog(dialog) {
 
 let settleConfirm = null;
 
-function confirmAction({ title, text, accept = "Confirm", cancel = "Keep going" }) {
+/** Resolves "accept", "cancel" or "extra". Without a modal dialog it falls back to window.confirm. */
+function confirmAction({ title, text, accept = "Confirm", cancel = "Cancel", extra = "", danger = false, focus = "cancel" }) {
   const dialog = $("#confirm-dialog");
   if (typeof dialog.showModal !== "function") {
-    return Promise.resolve(window.confirm(`${title}\n\n${text}`));
+    return Promise.resolve(window.confirm(`${title}\n\n${text}`) ? "accept" : "cancel");
   }
+  settleConfirm?.("cancel");
+  const acceptButton = $("#confirm-accept");
+  const cancelButton = $("#confirm-cancel");
+  const extraButton = $("#confirm-extra");
   $("#confirm-title").textContent = title;
   $("#confirm-text").textContent = text;
-  $("#confirm-accept").textContent = accept;
-  $("#confirm-cancel").textContent = cancel;
+  acceptButton.textContent = accept;
+  acceptButton.className = danger ? "button button-danger" : "button button-primary";
+  if (danger) dialog.dataset.tone = "danger";
+  else delete dialog.dataset.tone;
+  cancelButton.textContent = cancel;
+  extraButton.textContent = extra;
+  extraButton.hidden = !extra;
+  const opener = document.activeElement;
   return new Promise(resolve => {
-    const onAccept = () => done(true);
-    const onCancel = () => done(false);
-    const onBackdrop = event => { if (event.target === dialog) done(false); };
+    const onAccept = () => done("accept");
+    const onCancel = () => done("cancel");
+    const onExtra = () => done("extra");
+    const onBackdrop = event => { if (event.target === dialog) done("cancel"); };
     function done(value) {
       settleConfirm = null;
-      $("#confirm-accept").removeEventListener("click", onAccept);
-      $("#confirm-cancel").removeEventListener("click", onCancel);
+      acceptButton.removeEventListener("click", onAccept);
+      cancelButton.removeEventListener("click", onCancel);
+      extraButton.removeEventListener("click", onExtra);
       dialog.removeEventListener("cancel", onCancel);
       dialog.removeEventListener("click", onBackdrop);
       if (dialog.open) dialog.close();
+      if (opener?.isConnected && typeof opener.focus === "function") opener.focus({ preventScroll: true });
       resolve(value);
     }
     settleConfirm = done;
-    $("#confirm-accept").addEventListener("click", onAccept);
-    $("#confirm-cancel").addEventListener("click", onCancel);
+    acceptButton.addEventListener("click", onAccept);
+    cancelButton.addEventListener("click", onCancel);
+    extraButton.addEventListener("click", onExtra);
     dialog.addEventListener("cancel", onCancel);
     dialog.addEventListener("click", onBackdrop);
     dialog.showModal();
-    $("#confirm-cancel").focus();
+    (focus === "extra" && extra ? extraButton : cancelButton).focus();
   });
 }
 
@@ -370,13 +451,56 @@ async function startNewSession(record) {
     openSession(unfinished);
     return;
   }
-  if (unfinished?.status === "in-progress" && !isExpiredInProgress(unfinished)) {
-    const confirmed = await confirmAction({
+  const name = activeTrackObject()?.name ?? activeTrack;
+  if (unfinished?.status === "in-progress") {
+    const tail = "Replacing it deletes its notes, scores and self-review from this browser. This can’t be undone.";
+    const time = formatDuration(remainingMs(unfinished));
+    let text;
+    if (!isTimed(unfinished)) text = `Your untimed ${activeLevel} ${name} session is still open. ${tail}`;
+    else if (isPaused(unfinished)) text = `Your ${activeLevel} ${name} session is paused with ${time} left. ${tail}`;
+    else text = `Your ${activeLevel} ${name} session has ${time} left. ${tail}`;
+    const choice = await confirmAction({
       title: "Replace your unfinished session?",
-      text: "Its notes, scores and self-review will be lost.",
-      accept: "Replace it",
+      text,
+      accept: "Replace session",
+      extra: "Resume session",
+      danger: true,
+      focus: "extra",
     });
-    if (!confirmed) return;
+    if (choice === "extra") {
+      openSession(unfinished);
+      return;
+    }
+    if (choice !== "accept") return;
+  } else if (unfinished?.status === "complete") {
+    // Reading localStorage can itself throw where site storage is blocked, so every touch stays in a try.
+    let safe = false;
+    try {
+      safe = typeof unfinished.id === "string" && hasAttempt(localStorage, unfinished.id);
+      if (!safe) {
+        safe = archiveAttempt(localStorage, unfinished, historyEntry(unfinished, summarize(unfinished))).archived;
+      }
+    } catch {
+      safe = false;
+    }
+    const hasNotes = (unfinished.questions ?? []).some(q =>
+      [q?.notes, q?.selfReview?.strengths, q?.selfReview?.improve].some(value => String(value ?? "").trim()));
+    if (!safe && hasNotes) {
+      const day = localDate(unfinished.finishedAt);
+      const choice = await confirmAction({
+        title: "Replace your saved notes?",
+        text: `The notes from your ${name} · ${activeLevel} session${day ? ` on ${day}` : ""} could not be added to past attempts, so starting again deletes them. Copy or print them first if you want to keep them.`,
+        accept: "Delete notes and start",
+        extra: "View notes",
+        danger: true,
+        focus: "extra",
+      });
+      if (choice === "extra") {
+        showPastAttempt(unfinished, false);
+        return;
+      }
+      if (choice !== "accept") return;
+    }
   }
   const attempt = record.nextAttempt ?? 0;
   const cases = questions(activeTrack, activeLevel);
@@ -395,6 +519,7 @@ function openSession(record) {
   session = record;
   activeTrack = session.track;
   activeLevel = session.level;
+  rememberActive();
   if (isTimed(session) && remainingMs(session) <= 0) {
     completeSession(true);
     return;
@@ -447,7 +572,7 @@ function expireSession() {
   if (!session || session.status !== "in-progress") return;
   clearInterval(timerHandle);
   timerHandle = null;
-  settleConfirm?.(false);
+  settleConfirm?.("cancel");
   if (helpDialog.open || helpDialog.hasAttribute("open")) closeDialog(helpDialog);
   recordTime();
   enteredAt = null;
@@ -463,6 +588,41 @@ function expireSession() {
   if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
     heading.scrollIntoView({ block: "center", behavior: reducedMotion.matches ? "auto" : "smooth" });
   }
+}
+
+function downloadNotes() {
+  if (!session) return;
+  if (!isExpiredInProgress(session)) saveQuestion();
+  const text = toMarkdown(session, summarize(session), trackNameFor(session.track));
+  const name = notesFileName(session);
+  const status = $("#download-status");
+  const canDownload = typeof Blob === "function"
+    && typeof URL !== "undefined"
+    && typeof URL.createObjectURL === "function"
+    && typeof HTMLAnchorElement !== "undefined"
+    && "download" in HTMLAnchorElement.prototype;
+  if (canDownload) {
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      status.textContent = `Download started: ${name}. If nothing appeared, check your downloads or try another browser.`;
+      return;
+    } catch {}
+  }
+  const area = $("#notes-export");
+  area.value = text;
+  area.hidden = false;
+  area.focus();
+  area.select();
+  if (typeof area.setSelectionRange === "function") area.setSelectionRange(0, area.value.length);
+  status.textContent = "Downloading is blocked here. Your notes are shown below in Markdown, so you can select and copy them.";
 }
 
 function activeQuestion() {
@@ -771,9 +931,13 @@ function togglePause() {
   updateQuestionHint();
 }
 
+const SNAPSHOT_FAILED = "This browser is out of storage space, so the notes from this attempt were not added to past attempts. Copy or print the debrief to keep them.";
+const NO_SNAPSHOT = "This session was saved before past attempts existed, so its notes can’t be added there. Copy or print the debrief to keep them.";
+const HISTORY_FAILED = "This attempt could not be saved to past attempts. Copy or print the debrief to keep your notes.";
+
 function completeSession(expired = false) {
   if (!session || session.status === "complete") return;
-  settleConfirm?.(false);
+  settleConfirm?.("cancel");
   $("#time-up").hidden = true;
   setSessionLocked(false);
   if (isPaused(session)) session = resumeClock(session, Date.now());
@@ -788,11 +952,44 @@ function completeSession(expired = false) {
   session.expired = expired;
   persist();
   const summary = summarize(session);
-  try { appendHistory(localStorage, historyEntry(session, summary)); } catch {}
+  let status = "";
+  try {
+    if (!archiveAttempt(localStorage, session, historyEntry(session, summary)).archived) {
+      status = typeof session.id === "string" ? SNAPSHOT_FAILED : NO_SNAPSHOT;
+    }
+  } catch {
+    status = HISTORY_FAILED;
+  }
   enteredAt = null;
-  $("#finish-summary").textContent = expired
-    ? "Your two hours are up. Take a breath, then carry one useful insight into your next practice."
-    : "You made time to think carefully and work through the hard parts. Let that count.";
+  renderFinish(session, summary, "live", { status });
+}
+
+function trackNameFor(slug) {
+  return tracks.find(t => t.slug === slug)?.name ?? slug;
+}
+
+function renderFinish(shown, summary, mode, { status = "", fromHistory = false } = {}) {
+  lastShown = { track: shown.track, level: shown.level };
+  finishView.dataset.mode = mode;
+  const title = $("#finish-title");
+  title.replaceChildren(
+    document.createTextNode(mode === "live" ? "Session" : "Past"),
+    document.createElement("br"),
+  );
+  const em = document.createElement("em");
+  em.textContent = mode === "live" ? "complete." : "attempt.";
+  title.append(em);
+  if (mode === "live") {
+    $("#finish-summary").textContent = shown.expired === true
+      ? "Your two hours are up. Take a breath, then carry one useful insight into your next practice."
+      : "You made time to think carefully and work through the hard parts. Let that count.";
+  } else {
+    const day = localDate(shown.finishedAt);
+    $("#finish-summary").textContent =
+      `${trackNameFor(shown.track)} · ${shown.level} · session ${(Number(shown.attempt) || 0) + 1}`
+      + (day ? ` · ${day}` : "")
+      + (shown.expired === true ? " · time ran out" : "");
+  }
   $("#finish-stats").replaceChildren();
   [
     [`${summary.reviewed}/${summary.total}`, "Prompts reviewed"],
@@ -809,9 +1006,25 @@ function completeSession(expired = false) {
     stat.append(number, caption);
     $("#finish-stats").append(stat);
   });
-  renderDebrief(summary);
+  const archiveStatus = $("#archive-status");
+  const shownStatus = mode === "live" ? status : "";
+  // A live region that is hidden when its text changes is not announced, so the
+  // text is filled in after the view is shown and the heading also points to it.
+  archiveStatus.textContent = "";
+  title.setAttribute("aria-describedby", "finish-summary");
+  renderDebrief(shown, summary);
+  $("#new-session").hidden = mode !== "live";
+  $("#finish-history").hidden = mode !== "live";
+  $("#finish-back-history").hidden = !(mode === "past" && fromHistory);
+  $("#print-debrief").hidden = typeof window.print !== "function";
   showView("finish");
-  setTitle(documentTitle("finish"));
+  setTitle(mode === "live" ? documentTitle("finish") : APP_TITLE);
+  if (shownStatus) {
+    title.setAttribute("aria-describedby", "finish-summary archive-status");
+    setTimeout(() => {
+      if (finishView.dataset.mode === mode && !finishView.hidden) archiveStatus.textContent = shownStatus;
+    }, 0);
+  }
 }
 
 function span(className, text) {
@@ -821,7 +1034,13 @@ function span(className, text) {
   return el;
 }
 
-function renderDebrief(summary) {
+function flagChip(flag, text) {
+  const chip = span("dq-flag", text);
+  chip.dataset.flag = flag;
+  return chip;
+}
+
+function renderDebrief(shown, summary) {
   fillList("#debrief-focus", summary.focus);
   const scored = summary.criteria.filter(c => c.scored > 0);
   $("#debrief-criteria-empty").hidden = scored.length > 0;
@@ -853,11 +1072,7 @@ function renderDebrief(summary) {
     li.className = "debrief-question";
     const words = item.notesWords === 1 ? "word" : "words";
     const flags = span("dq-flags", "");
-    const add = (flag, text) => {
-      const f = span("dq-flag", text);
-      f.dataset.flag = flag;
-      flags.append(f);
-    };
+    const add = (flag, text) => flags.append(flagChip(flag, text));
     if (item.reviewed) add("reviewed", "Reviewed");
     if (item.confidence === "stuck") add("stuck", "Stuck");
     if (item.revealedBeforeNotes) add("peeked", "Answer seen first");
@@ -869,12 +1084,139 @@ function renderDebrief(summary) {
       span("dq-meta", `${item.kind} · ${item.spentMin} of ${item.allowance} min · ${item.notesWords} ${words}`),
       flags,
     );
+    const source = shown.questions?.[item.index];
+    const entries = [
+      ["Notes", source?.notes],
+      ["Went well", source?.selfReview?.strengths],
+      ["Improve", source?.selfReview?.improve],
+    ]
+      .map(([label, value]) => [label, String(value ?? "").trim()])
+      .filter(([, value]) => value);
+    if (entries.length) {
+      const notes = document.createElement("div");
+      notes.className = "dq-notes";
+      for (const [label, value] of entries) {
+        const heading = document.createElement("p");
+        heading.className = "dq-note-label";
+        heading.textContent = label;
+        const body = document.createElement("p");
+        body.className = "dq-note-text";
+        body.textContent = value;
+        notes.append(heading, body);
+      }
+      li.append(notes);
+    }
     list.append(li);
   }
   const area = $("#debrief-text");
-  area.value = toMarkdown(session, summary, activeTrackObject()?.name);
+  area.value = toMarkdown(shown, summary, tracks.find(t => t.slug === shown.track)?.name);
   area.hidden = true;
   $("#copy-status").textContent = "";
+}
+
+function showPastAttempt(shown, fromHistory) {
+  renderFinish(shown, summarize(shown), "past", { fromHistory });
+}
+
+function ariaDate(day) {
+  return day ? ` from ${day}` : "";
+}
+
+function showHistory(track, level, statusText = "", focusTarget = null) {
+  let history = [];
+  try { history = readHistory(localStorage); } catch {}
+  const attempts = listAttempts(history, track, level);
+  lastShown = { track, level };
+  $("#history-context").textContent = `${trackNameFor(track)} · ${level}`;
+  $("#history-cap").textContent =
+    `History keeps the latest ${HISTORY_LIMIT} attempts for each track and level, with full notes for the latest ${ARCHIVE_LIMIT}.`;
+  $("#history-status").textContent = statusText;
+  $("#history-empty").hidden = attempts.length > 0;
+  const list = $("#history-list");
+  list.hidden = attempts.length === 0;
+  list.replaceChildren();
+  for (const entry of attempts) {
+    const info = attemptSummary(entry);
+    const li = document.createElement("li");
+    li.className = "history-item";
+    if (typeof info.id === "string") li.dataset.id = info.id;
+    const main = document.createElement("div");
+    main.className = "history-main";
+    const heading = document.createElement("strong");
+    heading.className = "history-date";
+    heading.textContent = info.heading;
+    const meta = span("history-meta", info.meta);
+    const flags = span("history-flags", "");
+    if (info.expired) flags.append(flagChip("expired", "Time ran out"));
+    if (!info.archived) flags.append(flagChip("summary", "Summary only"));
+    main.append(heading, meta, flags);
+    const actions = document.createElement("div");
+    actions.className = "history-actions";
+    const noun = info.label.toLowerCase();
+    if (info.archived && typeof info.id === "string") {
+      const view = document.createElement("button");
+      view.type = "button";
+      view.className = "button button-quiet button-compact history-view-button";
+      view.textContent = "View";
+      view.setAttribute("aria-label", `View ${noun}${ariaDate(info.date)}`);
+      view.addEventListener("click", () => {
+        let found = null;
+        try { found = readAttempt(localStorage, info.id); } catch {}
+        if (found) showPastAttempt(found, true);
+        else $("#history-status").textContent = "The notes for this attempt are no longer stored in this browser.";
+      });
+      actions.append(view);
+    }
+    if (typeof info.id === "string") {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "button button-quiet button-compact history-delete";
+      remove.textContent = "Delete";
+      remove.setAttribute("aria-label", `Delete ${noun}${ariaDate(info.date)}`);
+      remove.addEventListener("click", () => deleteFromHistory(track, level, info));
+      actions.append(remove);
+    }
+    li.append(main, actions);
+    list.append(li);
+  }
+  showView("history");
+  const target = typeof focusTarget === "function" ? focusTarget(list) : null;
+  if (target && typeof target.focus === "function") target.focus();
+}
+
+async function deleteFromHistory(track, level, info) {
+  const label = info.label + (info.date ? ` from ${info.date}` : "");
+  const choice = await confirmAction({
+    title: "Delete this attempt?",
+    text: info.archived
+      ? `${label} and its notes, scores and debrief will be removed from this browser. This can’t be undone.`
+      : `${label} will be removed from past attempts and from your recent results. This can’t be undone.`,
+    accept: "Delete attempt",
+    cancel: "Cancel",
+    danger: true,
+  });
+  if (choice !== "accept") return;
+  const ids = [...$("#history-list").children].map(li => li.dataset.id);
+  const at = ids.indexOf(info.id);
+  const neighbour = ids[at + 1] ?? ids[at - 1];
+  let status = "Attempt deleted.";
+  try {
+    deleteAttempt(localStorage, info.id);
+  } catch {
+    status = "This attempt could not be deleted. Try again.";
+  }
+  const key = recordKey(track, level);
+  const held = memoryRecords.get(key);
+  if (held?.session?.id === info.id) {
+    memoryRecords.set(key, { nextAttempt: held.session.attempt + 1 });
+    setUnloadGuard(hasUnsavedRecords());
+  }
+  showHistory(track, level, status, rows => {
+    const row = neighbour === undefined
+      ? null
+      : [...rows.children].find(li => li.dataset.id === neighbour);
+    return row?.querySelector("button") ?? $("#history-title");
+  });
 }
 
 function goHome() {
@@ -882,6 +1224,11 @@ function goHome() {
   clearInterval(timerHandle);
   timerHandle = null;
   session = null;
+  lastWarning = undefined;
+  $("#time-warning").textContent = "";
+  delete $("#time-warning").dataset.tone;
+  $("#time-up").hidden = true;
+  setSessionLocked(false);
   renderSelectors();
   showView("welcome");
 }
@@ -908,6 +1255,7 @@ $("#next-button").addEventListener("click", () =>
 $("#finish-early").addEventListener("click", requestFinish);
 $("#pause-button").addEventListener("click", togglePause);
 $("#time-up-continue").addEventListener("click", () => completeSession(true));
+$("#download-notes").addEventListener("click", downloadNotes);
 
 async function requestFinish() {
   if (!session) return;
@@ -916,13 +1264,15 @@ async function requestFinish() {
     return;
   }
   const text = isTimed(session)
-    ? `${formatDuration(remainingMs(session))} left on the clock. Finishing stops the timer and marks this session complete, so you can’t resume it. Your notes stay in the debrief.`
-    : "Finishing marks this untimed session complete, so you can’t resume it. Your notes stay in the debrief.";
-  if (await confirmAction({
+    ? `${formatDuration(remainingMs(session))} left on the clock. Finishing stops the timer and marks this session complete, so you can’t resume it. Your notes stay in past attempts.`
+    : "Finishing marks this untimed session complete, so you can’t resume it. Your notes stay in past attempts.";
+  const choice = await confirmAction({
     title: "Finish the session now?",
     text,
     accept: "Finish and debrief",
-  })) completeSession(false);
+    cancel: "Keep going",
+  });
+  if (choice === "accept") completeSession(false);
 }
 
 function pauseTiming() {
@@ -938,6 +1288,13 @@ document.addEventListener("visibilitychange", () => {
   else if (enteredAt === null && !isPaused(session) && !isExpiredInProgress(session)) enteredAt = Date.now();
 });
 window.addEventListener("pagehide", pauseTiming);
+// Without Web Locks another tab can edit the same session, so a change to its record ends this tab's edit.
+window.addEventListener("storage", event => {
+  if (navigator.locks || !session || sessionView.hidden) return;
+  if (event.key !== null && event.key !== RECORD_PREFIX + recordKey(session.track, session.level)) return;
+  goHome();
+  setEditorMessage("This session changed in another tab. Resume it here to keep editing in this tab.", "error");
+});
 window.addEventListener("pageshow", () => {
   if (!session || sessionView.hidden || isPaused(session) || isExpiredInProgress(session)) return;
   if (enteredAt === null) enteredAt = Date.now();
@@ -991,6 +1348,19 @@ $("#reviewed-check").addEventListener("input", () => {
   current.setAttribute("aria-label", `Question ${session.currentIndex + 1}: ${question.title}${question.reviewed ? ", reviewed" : ""}`);
 });
 $("#return-home").addEventListener("click", goHome);
+$("#history-button").addEventListener("click", () => showHistory(activeTrack, activeLevel));
+$("#finish-history").addEventListener("click", () => {
+  const pair = session ?? lastShown ?? { track: activeTrack, level: activeLevel };
+  showHistory(pair.track, pair.level);
+});
+$("#finish-back-history").addEventListener("click", () => {
+  const pair = lastShown ?? { track: activeTrack, level: activeLevel };
+  showHistory(pair.track, pair.level);
+});
+$("#history-back").addEventListener("click", goHome);
+$("#print-debrief").addEventListener("click", () => {
+  if (typeof window.print === "function") window.print();
+});
 $("#new-session").addEventListener("click", () => {
   goHome();
   editSession();
@@ -1003,6 +1373,12 @@ $("#help-done").addEventListener("click", () => closeDialog(helpDialog));
 helpDialog.addEventListener("click", (event) => {
   if (event.target === helpDialog) closeDialog(helpDialog);
 });
+
+for (const t of tracks) {
+  for (const l of levels) {
+    try { ensureArchived(localStorage, recordKey(t.slug, l), s => historyEntry(s, summarize(s))); } catch {}
+  }
+}
 
 renderSelectors();
 initThemeSwitch();
