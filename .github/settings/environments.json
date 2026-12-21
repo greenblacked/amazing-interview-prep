@@ -1,0 +1,58 @@
+{
+  "environments": [
+    {
+      "name": "dev",
+      "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+      },
+      "policies": [
+        { "name": "dev", "type": "branch" }
+      ],
+      "secrets": ["CLOUDFLARE_API_TOKEN"],
+      "variables": []
+    },
+    {
+      "name": "stage",
+      "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+      },
+      "policies": [
+        { "name": "stage", "type": "branch" }
+      ],
+      "secrets": ["CLOUDFLARE_API_TOKEN"],
+      "variables": []
+    },
+    {
+      "name": "production",
+      "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+      },
+      "policies": [
+        { "name": "v*", "type": "tag" }
+      ],
+      "secrets": ["CLOUDFLARE_API_TOKEN"],
+      "variables": []
+    },
+    {
+      "name": "repo-settings",
+      "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+      },
+      "policies": [
+        { "name": "main", "type": "branch" }
+      ],
+      "reviewers": [
+        { "type": "User", "login": "greenblacked" }
+      ],
+      "prevent_self_review": false,
+      "secrets": ["REPO_SETTINGS_TOKEN"],
+      "variables": []
+    }
+  ],
+  "removable_repository_secrets": ["CLOUDFLARE_API_TOKEN"],
+  "reported_repository_secrets": ["CLOUDFLARE_ACCOUNT_ID"]
+}
