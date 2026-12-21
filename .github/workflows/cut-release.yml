@@ -249,6 +249,35 @@ jobs:
           failed=0
           errf=$(mktemp)
           trap 'rm -f "$errf"' EXIT
+          # Read-only API call: api_get <path> <jq filter>. Prints the filtered JSON body.
+          # Returns 0 on success, 4 on HTTP 404, 1 on any other failure. A 5xx, a 429 or a
+          # non-JSON body is retried twice (gh --jq would hide the status and print only
+          # "invalid character"); the reason of the last failure is left in $errf.
+          api_get() {
+            local path=$1 filter=$2 body attempt
+            for attempt in 1 2 3; do
+              if body=$(gh api -X GET "$path" 2>"$errf"); then
+                if jq -e . >/dev/null 2>&1 <<<"$body"; then
+                  jq -r "$filter" <<<"$body"
+                  return 0
+                fi
+                echo "non-JSON response from the API" >"$errf"
+              fi
+              if grep -q 'HTTP 404' "$errf"; then
+                return 4
+              fi
+              if [[ "$attempt" -lt 3 ]]; then
+                "${RETRY_SLEEP:-sleep}" $((attempt * 2))
+              fi
+            done
+            return 1
+          }
+          # Fail closed: a check that could not be made keeps the branch and fails the job.
+          check_failed() {
+            echo "::error::Could not check $2 for $1: $(head -c 200 "$errf")"
+            echo "- \`$1\`: check failed, kept" >>"$GITHUB_STEP_SUMMARY"
+            failed=1
+          }
           declare -A seen=()
           echo "## Branch cleanup" >>"$GITHUB_STEP_SUMMARY"
           for b in "${names[@]}"; do
@@ -267,25 +296,37 @@ jobs:
               failed=1
               continue
             fi
-            if ! sha=$(gh api "repos/$GH_REPO/git/ref/heads/$b" --jq .object.sha 2>"$errf"); then
-              if grep -q 'HTTP 404' "$errf"; then
-                echo "::notice::$b does not exist; skipped"
-                echo "- \`$b\`: not found, skipped" >>"$GITHUB_STEP_SUMMARY"
-              else
-                echo "::error::Could not look up $b: $(head -c 200 "$errf")"
-                echo "- \`$b\`: lookup failed" >>"$GITHUB_STEP_SUMMARY"
-                failed=1
-              fi
+            rc=0
+            sha=$(api_get "repos/$GH_REPO/git/ref/heads/$b" .object.sha) || rc=$?
+            if [[ "$rc" -eq 4 ]]; then
+              echo "::notice::$b does not exist; skipped"
+              echo "- \`$b\`: not found, skipped" >>"$GITHUB_STEP_SUMMARY"
+              continue
+            elif [[ "$rc" -ne 0 ]]; then
+              echo "::error::Could not look up $b: $(head -c 200 "$errf")"
+              echo "- \`$b\`: lookup failed" >>"$GITHUB_STEP_SUMMARY"
+              failed=1
               continue
             fi
-            open_head=$(gh api "repos/$GH_REPO/pulls?state=open&head=$OWNER:$b" --jq length)
-            open_base=$(gh api "repos/$GH_REPO/pulls?state=open&base=$b" --jq length)
+            head_q=$(jq -rn --arg v "$OWNER:$b" '$v|@uri')
+            base_q=$(jq -rn --arg v "$b" '$v|@uri')
+            if ! open_head=$(api_get "repos/$GH_REPO/pulls?state=open&head=$head_q" length); then
+              check_failed "$b" "open pull requests"
+              continue
+            fi
+            if ! open_base=$(api_get "repos/$GH_REPO/pulls?state=open&base=$base_q" length); then
+              check_failed "$b" "open pull requests"
+              continue
+            fi
             if [[ "$open_head" != 0 || "$open_base" != 0 ]]; then
               echo "::warning::$b is used by an open pull request; kept"
               echo "- \`$b\`: kept, open pull request" >>"$GITHUB_STEP_SUMMARY"
               continue
             fi
-            ahead=$(gh api "repos/$GH_REPO/compare/main...$sha" --jq .ahead_by)
+            if ! ahead=$(api_get "repos/$GH_REPO/compare/main...$sha" .ahead_by); then
+              check_failed "$b" "commits ahead of main"
+              continue
+            fi
             if [[ "$ahead" != 0 ]]; then
               echo "::warning::$b has $ahead commit(s) not on main (or was squash-merged); kept"
               echo "- \`$b\`: kept, $ahead commit(s) not on main" >>"$GITHUB_STEP_SUMMARY"
@@ -296,7 +337,10 @@ jobs:
               continue
             fi
             # The API has no compare-and-delete; re-read right before to keep the window small.
-            now=$(gh api "repos/$GH_REPO/git/ref/heads/$b" --jq .object.sha)
+            if ! now=$(api_get "repos/$GH_REPO/git/ref/heads/$b" .object.sha); then
+              check_failed "$b" "the branch before deleting"
+              continue
+            fi
             if [[ "$now" != "$sha" ]]; then
               echo "::warning::$b moved during the check; kept"
               echo "- \`$b\`: kept, moved during the check" >>"$GITHUB_STEP_SUMMARY"

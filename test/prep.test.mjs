@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { tracks, levels } from "../public/bank.mjs";
 import {
   briefs, briefFor, trackTag, criteriaFor, criteria, SCORE_LABELS, PACE_LABELS,
-  paceFor, formatDuration, shapeFor,
+  paceFor, formatDuration, shapeFor, paceState, formatClock, LEVEL_SUMMARIES,
 } from "../public/prep.mjs";
 
 const slugs = tracks.map(t => t.slug);
@@ -99,4 +99,50 @@ test("briefFor does not expose the shape fields", () => {
       assert.ok(!("practicalShape" in b));
     }
   }
+});
+
+test("paceState lets untimed and paused win, and only flags behind while on pace", () => {
+  const MIN = 60_000;
+  assert.equal(paceState(0, { timed: false, paused: true, behind: 5 }), "untimed");
+  assert.equal(paceState(Infinity, { timed: false }), "untimed");
+  for (const ms of [0, 5 * MIN, 20 * MIN, 90 * MIN]) {
+    assert.equal(paceState(ms, { paused: true, behind: 3 }), "paused", String(ms));
+  }
+  assert.equal(paceState(90 * MIN), "steady");
+  assert.equal(paceState(90 * MIN, { behind: 1 }), "behind");
+  assert.equal(paceState(90 * MIN, { behind: 6 }), "behind");
+  assert.equal(paceState(90 * MIN, { behind: 0 }), "steady");
+  assert.equal(paceState(90 * MIN, { behind: -2 }), "steady");
+  assert.equal(paceState(20 * MIN, { behind: 4 }), "wrap");
+  assert.equal(paceState(5 * MIN, { behind: 4 }), "final");
+  assert.equal(paceState(0, { behind: 4 }), "done");
+  for (const state of [
+    paceState(90 * MIN), paceState(90 * MIN, { behind: 2 }), paceState(20 * MIN),
+    paceState(5 * MIN), paceState(0), paceState(1, { paused: true }), paceState(1, { timed: false }),
+  ]) {
+    assert.ok(Object.hasOwn(PACE_LABELS, state), state);
+  }
+  assert.equal(PACE_LABELS.steady, "On pace");
+  assert.equal(PACE_LABELS.behind, "Behind plan");
+  assert.equal(PACE_LABELS.paused, "Clock paused");
+  assert.equal(PACE_LABELS.untimed, "Untimed");
+  assert.ok(Object.isFrozen(PACE_LABELS));
+});
+
+test("formatClock counts down in m:ss and h:mm:ss", () => {
+  for (const v of [0, -5, NaN, Infinity, undefined]) assert.equal(formatClock(v), "0:00", String(v));
+  assert.equal(formatClock(999), "0:00");
+  assert.equal(formatClock(59_999), "0:59");
+  assert.equal(formatClock(61_000), "1:01");
+  assert.equal(formatClock(3_599_000), "59:59");
+  assert.equal(formatClock(3_600_000), "1:00:00");
+  assert.equal(formatClock(7_322_000), "2:02:02");
+});
+
+test("LEVEL_SUMMARIES is frozen and gives each level its own summary", () => {
+  assert.ok(Object.isFrozen(LEVEL_SUMMARIES));
+  assert.deepEqual(Object.keys(LEVEL_SUMMARIES), [...levels]);
+  const texts = levels.map(level => LEVEL_SUMMARIES[level]);
+  assert.ok(texts.every(text => typeof text === "string" && text.trim().length > 0));
+  assert.equal(new Set(texts).size, 3);
 });

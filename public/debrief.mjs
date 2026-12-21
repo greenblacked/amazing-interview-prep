@@ -101,6 +101,8 @@ export function summarize(session) {
   }
 
   const { startedAt, finishedAt, deadlineAt } = session ?? {};
+  const pausedTotal = Number(session?.pausedTotalMs);
+  const pausedMs = Number.isFinite(pausedTotal) && pausedTotal > 0 ? pausedTotal : 0;
   const activeMs = qs.reduce((sum, q) => {
     const v = Number(q?.spentMs);
     return v > 0 ? sum + v : sum;
@@ -110,9 +112,12 @@ export function summarize(session) {
     raw = Math.round(activeMs / 60_000);
   } else if (Number.isFinite(startedAt) && Number.isFinite(finishedAt)) {
     const end = Number.isFinite(deadlineAt) ? Math.min(finishedAt, deadlineAt) : finishedAt;
-    raw = Math.round((end - startedAt) / 60_000);
+    raw = Math.round((end - startedAt - pausedMs) / 60_000);
   }
-  const minutesPracticed = raw === null ? null : Math.min(SESSION_MINUTES, Math.max(1, raw));
+  const timed = session?.timed !== false;
+  // Only a timed session is bounded by the two hours; an untimed one can run longer.
+  const minutesPracticed = raw === null ? null
+    : timed ? Math.min(SESSION_MINUTES, Math.max(1, raw)) : Math.max(1, raw);
 
   return {
     total: items.length,
@@ -129,6 +134,8 @@ export function summarize(session) {
     averageScore,
     focus,
     minutesPracticed,
+    timed,
+    pausedMinutes: Math.round(pausedMs / 60_000),
   };
 }
 
@@ -152,7 +159,9 @@ export function toMarkdown(session, summary, trackName = session?.track) {
   const stamp = Number.isFinite(session?.finishedAt) ? session.finishedAt
     : Number.isFinite(session?.startedAt) ? session.startedAt : null;
   const day = localDate(stamp);
-  const date = day ? ` · ${day}` : "";
+  const date = (day ? ` · ${day}` : "")
+    + (summary.timed === false ? " · untimed" : "")
+    + (summary.pausedMinutes > 0 ? ` · clock paused ${summary.pausedMinutes} min` : "");
   const attempt = (Number(session?.attempt) || 0) + 1;
   const scored = summary.criteria.filter(c => c.average !== null);
   const lines = [
@@ -207,6 +216,28 @@ export function historyEntry(session, summary) {
     withNotes: summary.withNotes,
     averageScore: summary.averageScore,
     weakest: summary.weakest.map(c => c.label),
+  };
+}
+
+/** Display fields for one history entry; tolerant of entries saved by older versions. */
+export function attemptSummary(entry) {
+  const attempt = Number.isInteger(entry?.attempt) && entry.attempt >= 0 ? entry.attempt : 0;
+  const label = `Session ${attempt + 1}`;
+  const day = localDate(entry?.finishedAt);
+  const average = Number.isFinite(entry?.averageScore)
+    ? `Average ${entry.averageScore.toFixed(1)}/2` : "Not scored";
+  const parts = [average];
+  if (Number.isFinite(entry?.total)) {
+    parts.push(`reviewed ${entry.reviewed ?? 0}/${entry.total}`, `notes on ${entry.withNotes ?? 0}/${entry.total}`);
+  }
+  return {
+    id: entry?.id,
+    date: day,
+    label,
+    heading: day ? `${day} · ${label}` : label,
+    meta: parts.join(" · "),
+    expired: entry?.expired === true,
+    archived: entry?.archived === true,
   };
 }
 

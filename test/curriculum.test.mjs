@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { levels, questions, tracks } from "../public/bank.mjs";
+import { discussionRounds, levels, questions, tracks } from "../public/bank.mjs";
+import { practiceCases } from "../public/practice-cases.mjs";
 
 for (const track of tracks) {
   test(`${track.name} covers all three levels with distinct assignments`, () => {
@@ -36,4 +37,37 @@ test("each new practice case has a stable, separately revealed answer at every l
     }
   }
   assert.equal(practiceAnswer("coding", "legacy-question"), undefined);
+});
+
+test("retired duplicate titles are gone and every track keeps twelve rows and rounds", () => {
+  const retired = [
+    "Snapshot a service tree",
+    "Manager pay gaps",
+    "Daily currency exposure",
+    "Restartable work",
+    "Orders with modifiers",
+    "Repair rating edits",
+    "Retry a refund",
+    "Refund workflows",
+    "Rating aggregates",
+  ];
+  for (const { slug } of tracks) {
+    const titles = [
+      ...levels.flatMap(level => questions(slug, level).map(item => item.title)),
+      ...discussionRounds(slug).map(round => round[0]),
+    ];
+    for (const title of retired) assert.equal(titles.includes(title), false, `${slug} / ${title}`);
+    assert.equal(discussionRounds(slug).length, 12, slug);
+    assert.equal(questions(slug, "Mid-level").length - (practiceCases[slug]?.length ?? 0), 12, slug);
+  }
+});
+
+test("titles are unique across a track's bank rows, practice cases and oral rounds", () => {
+  for (const { slug } of tracks) {
+    const titles = [
+      ...questions(slug, "Mid-level").map(item => item.title.toLowerCase()),
+      ...discussionRounds(slug).map(round => round[0].toLowerCase()),
+    ];
+    assert.equal(new Set(titles).size, titles.length, slug);
+  }
 });
