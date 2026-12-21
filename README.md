@@ -34,6 +34,14 @@ npm run dev
 
 Open the local URL printed by Wrangler. Only the static files under `public/` are served. The app has no runtime package dependencies, backend, analytics, or AI API billing.
 
+Browser tests: `tests/browser` runs in CI against the static files in Chromium and WebKit, with pinned Playwright browsers, and screenshots are attached to each run. To run them locally (optional):
+
+```sh
+python -m pip install --require-hashes --only-binary :all: -r .github/requirements/browser.txt
+python -m playwright install chromium webkit
+BROWSERS='chromium webkit' python -m pytest -p no:cacheprovider tests/browser
+```
+
 ## Deployment
 
 One Worker named `amazing-interview-prep` hosts production and two named Worker Previews, `dev` and `stage`. The production hostname is **interview.szolotov.com**. The zone must be active and the three hostnames below must be available for Worker custom domains.
@@ -50,7 +58,7 @@ Pushes to `dev` and `stage` deploy those previews, and a `vMAJOR.MINOR.PATCH` ta
 
 ## Changes and releases
 
-Open feature PRs against dev. Promote dev to stage, then stage to main. CI runs three checks. `validate` runs the session tests and a Wrangler dry run, then repeats the dry run after an install without package install scripts, the mode the deploy job uses. `promotion` passes at once for a PR into dev. For a PR into stage or main it waits for the source branch's Deploy run to succeed, which can take about 20 minutes, then verifies that the preview serves the exact PR head SHA, the homepage, the Content-Security-Policy header and the JavaScript and CSS content types. `lint` runs actionlint and shellcheck. A newer PR revision cancels its older run, and branch pushes are never cancelled. Use Actions → CI → Run workflow to recheck a branch manually. Deployment first reruns validation on the exact revision in a job without credentials, and only then starts the job that holds them. GitHub branch protection is an external repository setting. Set the CI `validate`, `promotion` and `lint` checks as required if branch rules are available for the repository.
+Open feature PRs against dev. Promote dev to stage, then stage to main. CI runs four checks. `validate` runs the session tests and a Wrangler dry run, then repeats the dry run after an install without package install scripts, the mode the deploy job uses. `promotion` passes at once for a PR into dev. For a PR into stage or main it waits for the source branch's Deploy run to succeed, which can take about 20 minutes, then verifies that the preview serves the exact PR head SHA, the homepage, the Content-Security-Policy header and the JavaScript and CSS content types. `lint` runs actionlint and shellcheck. `browser` runs the browser tests in Chromium and WebKit and uploads their screenshots for seven days. A newer PR revision cancels its older run, and branch pushes are never cancelled. Use Actions → CI → Run workflow to recheck a branch manually. Deployment first reruns validation on the exact revision in a job without credentials, and only then starts the job that holds them. GitHub branch protection is an external repository setting. Set the CI `validate`, `promotion` and `lint` checks as required if branch rules are available for the repository.
 
 Tagged production deploys record the active Worker version first, verify the workers.dev hostname with bounded retries, and roll back to the recorded version automatically if the deploy or that check fails. The custom domain check only warns. A failed, cancelled or rolled-back tagged deploy opens or updates a "Production deploy failed" issue that links the run.
 
