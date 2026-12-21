@@ -100,3 +100,43 @@ jobs:
             exit 1
           fi
           shellcheck -- "${files[@]}"
+
+  # Real browsers run the static site in Chromium and WebKit. The test runner is installed
+  # from a hash-locked requirements file. The browser builds are pinned by the Playwright
+  # version, but their download is not hash-locked, which is accepted for CI only.
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Install the test runner
+        run: |
+          set -Eeuo pipefail
+          python -m pip install --require-hashes --only-binary :all: -r .github/requirements/browser.txt
+      - name: Install pinned browsers
+        run: |
+          set -Eeuo pipefail
+          python -m playwright install --with-deps chromium webkit
+      - name: Run browser tests
+        env:
+          REQUIRE_BROWSER: '1'
+          BROWSERS: chromium webkit
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -Eeuo pipefail
+          python -m pytest -p no:cacheprovider tests/browser
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: browser-screenshots
+          path: test-results/screenshots
+          if-no-files-found: warn
+          retention-days: 7
