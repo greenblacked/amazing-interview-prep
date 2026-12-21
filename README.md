@@ -11,6 +11,10 @@ Practice runs as a loop of brief, attempt, score and debrief. Before you start, 
 - Every prompt, spoken and practical, has a model answer written for the chosen level, and the studio asks you to try first. Revealing it without notes is allowed but flagged in the debrief.
 - A System, Light or Dark switch in the header sets the color theme. The choice is stored in this browser under `interview:theme`.
 - Each prompt has a 0 to 2 scorecard (Missed, Partly, Clearly) against criteria for the track (a score can be cleared), and the time used is shown against its allowance.
+- The session clock keeps running across tabs and when you leave the session, and the Leave session button shows what happens to the clock.
+- Pause clock freezes a timed session for a break. Untimed, chosen before you begin, counts your practice time up with no deadline.
+- Warnings appear at 30, 10, 5 and 1 minutes left. When time is up, your notes become read-only and you open the debrief from there.
+- A pace check shows whether you are behind the plan, and a bar beside each prompt shows its suggested time.
 - The finish view gives a debrief with a work-on-next list and a copy-as-Markdown export.
 - History keeps a summary of the latest 30 finished sessions for each track and level, stored in this browser under the key `interview:history`.
 - Clearing site data removes it, along with your notes.

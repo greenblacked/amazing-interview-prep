@@ -10,12 +10,23 @@ import {
   finishedAtFor,
   isExpiredInProgress,
   liveSpentMs,
+  isTimed,
+  isPaused,
+  pauseClock,
+  resumeClock,
+  planStatus,
+  practicedMs,
+  warningThreshold,
+  warningText,
+  documentTitle,
+  leaveHint,
+  APP_TITLE,
 } from "./session.mjs";
 
 import { readRecord, persistRecord, readHistory, appendHistory } from "./storage.mjs";
 import { initThemeSwitch } from "./theme.mjs";
-import { briefFor, criteriaFor, SCORE_LABELS, trackTag, paceFor, PACE_LABELS, formatDuration, shapeFor } from "./prep.mjs";
-import { summarize, toMarkdown, historyEntry, readiness, addTime, wordCount, spentMinutes, isOverTime } from "./debrief.mjs";
+import { briefFor, criteriaFor, SCORE_LABELS, trackTag, paceState, PACE_LABELS, LEVEL_SUMMARIES, formatClock, formatDuration, shapeFor } from "./prep.mjs";
+import { summarize, toMarkdown, historyEntry, readiness, addTime, wordCount, isOverTime } from "./debrief.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const welcomeView = $("#welcome-view");
@@ -31,12 +42,11 @@ let activeLevel = levels[1] ?? levels[0];
 let session = null;
 let timerHandle = null;
 let enteredAt = null;
-let lastMilestone = Infinity;
-const MILESTONES = [30, 10, 1];
+let lastWarning = null;
+let activeTimed = true;
 
-function milestoneFor(ms) {
-  const hit = MILESTONES.filter(value => ms <= value * 60_000);
-  return hit.length ? Math.min(...hit) : Infinity;
+function setTitle(text) {
+  if (document.title !== text) document.title = text;
 }
 
 function loadRecord(key) {
@@ -108,7 +118,7 @@ function activeTrackObject() {
 function renderSelectors() {
   const trackGrid = $("#track-grid");
   trackGrid.replaceChildren();
-  tracks.forEach((track, index) => {
+  tracks.forEach((track) => {
     const button = document.createElement("button");
     button.className = "track-option";
     button.type = "button";
@@ -120,11 +130,7 @@ function renderSelectors() {
     title.textContent = track.name;
     const small = document.createElement("small");
     small.textContent = trackTag(track.slug);
-    const glyph = document.createElement("span");
-    glyph.className = "track-glyph";
-    glyph.setAttribute("aria-hidden", "true");
-    glyph.textContent = String(index + 1).padStart(2, "0");
-    button.append(title, small, glyph);
+    button.append(title, small);
     button.addEventListener("click", () => {
       activeTrack = track.slug;
       renderSelectors();
@@ -157,7 +163,38 @@ function renderSelectors() {
     );
     levelPicker.append(button);
   });
+  $("#level-description").textContent = LEVEL_SUMMARIES[activeLevel] ?? "";
+  const clockPicker = $("#clock-picker");
+  clockPicker.replaceChildren();
+  [
+    { timed: true, key: "timed", text: "Timed · 2 h" },
+    { timed: false, key: "untimed", text: "Untimed" },
+  ].forEach((option) => {
+    const button = document.createElement("button");
+    button.className = "level-option";
+    button.type = "button";
+    button.setAttribute("role", "radio");
+    button.setAttribute("aria-checked", String(option.timed === activeTimed));
+    button.tabIndex = option.timed === activeTimed ? 0 : -1;
+    button.dataset.clock = option.key;
+    button.textContent = option.text;
+    button.addEventListener("click", () => {
+      activeTimed = option.timed;
+      renderSelectors();
+      $('#clock-picker [aria-checked="true"]').focus();
+    });
+    button.addEventListener(
+      "keydown",
+      radioKeyHandler(".level-option", button),
+    );
+    clockPicker.append(button);
+  });
   $("#track-description").textContent = activeTrackObject()?.description ?? "";
+  const unfinished = loadRecord(recordKey()).session;
+  const open = unfinished?.status === "in-progress" && !isExpiredInProgress(unfinished);
+  const start = $("#start-button");
+  start.textContent = open ? "Start a new session" : "Begin session";
+  start.className = open ? "button button-quiet" : "button button-primary";
   renderBrief();
   renderResumeCallout();
 }
@@ -239,9 +276,10 @@ function renderResumeCallout() {
     li.className = "unfinished-item";
     const label = document.createElement("span");
     const expired = isExpiredInProgress(saved);
-    label.textContent = expired
-      ? `${t.name} · ${lvl} · time is up`
-      : `${t.name} · ${lvl} · ${formatDuration(remainingMs(saved))} left`;
+    if (expired) label.textContent = `${t.name} · ${lvl} · time is up`;
+    else if (!isTimed(saved)) label.textContent = `${t.name} · ${lvl} · untimed`;
+    else if (isPaused(saved)) label.textContent = `${t.name} · ${lvl} · paused, ${formatDuration(remainingMs(saved))} left`;
+    else label.textContent = `${t.name} · ${lvl} · ${formatDuration(remainingMs(saved))} left`;
     const resume = document.createElement("button");
     resume.type = "button";
     resume.className = "button button-quiet";
@@ -263,6 +301,7 @@ function renderResumeCallout() {
 
 function showView(view) {
   if (view !== "session") releaseEditor?.();
+  if (view !== "session") setTitle(APP_TITLE);
   welcomeView.hidden = view !== "welcome";
   sessionView.hidden = view !== "session";
   finishView.hidden = view !== "finish";
@@ -347,6 +386,7 @@ async function startNewSession(record) {
     cases,
     attempt,
     now: Date.now(),
+    timed: activeTimed,
   });
   openSession(session);
 }
@@ -355,7 +395,7 @@ function openSession(record) {
   session = record;
   activeTrack = session.track;
   activeLevel = session.level;
-  if (remainingMs(session) <= 0) {
+  if (isTimed(session) && remainingMs(session) <= 0) {
     completeSession(true);
     return;
   }
@@ -366,15 +406,63 @@ function openSession(record) {
     2,
     "0",
   );
+  const timed = isTimed(session);
+  $("#timer-label").textContent = timed ? "Time left" : "Practiced";
+  const pauseButton = $("#pause-button");
+  pauseButton.hidden = !timed;
+  pauseButton.textContent = isPaused(session) ? "Resume clock" : "Pause clock";
+  $("#timer-tape").hidden = !timed;
+  const planNow = $("#plan-now");
+  planNow.hidden = !timed;
+  planNow.textContent = "";
+  $("#timer").classList.remove("urgent");
   showView("session");
   persist();
   renderQuestion();
   $("#question-title").focus({ preventScroll: true });
-  enteredAt = Date.now();
-  lastMilestone = milestoneFor(remainingMs(session));
+  enteredAt = isPaused(session) ? null : Date.now();
+  lastWarning = undefined;
+  $("#time-warning").textContent = "";
+  $("#time-up").hidden = true;
+  setSessionLocked(false);
+  renderLeaveHint();
   updateTimer();
   clearInterval(timerHandle);
   timerHandle = setInterval(updateTimer, 1000);
+}
+
+function renderLeaveHint() {
+  const el = $("#leave-hint");
+  const text = session ? leaveHint(session) : "";
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setSessionLocked(locked) {
+  for (const selector of ["#notes-input", "#strengths-input", "#improve-input"]) $(selector).readOnly = locked;
+  for (const selector of ["#confidence-select", "#reviewed-check", "#pause-button", "#reveal-answer"]) $(selector).disabled = locked;
+  for (const el of document.querySelectorAll("#score-grid input, #score-grid button")) el.disabled = locked;
+}
+
+function expireSession() {
+  if (!session || session.status !== "in-progress") return;
+  clearInterval(timerHandle);
+  timerHandle = null;
+  settleConfirm?.(false);
+  if (helpDialog.open || helpDialog.hasAttribute("open")) closeDialog(helpDialog);
+  recordTime();
+  enteredAt = null;
+  saveQuestion();
+  $("#time-warning").textContent = "";
+  setSessionLocked(true);
+  $("#time-up").hidden = false;
+  renderLeaveHint();
+  setTitle(documentTitle("time-up"));
+  const heading = $("#time-up-title");
+  heading.focus({ preventScroll: true });
+  const bounds = heading.getBoundingClientRect();
+  if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+    heading.scrollIntoView({ block: "center", behavior: reducedMotion.matches ? "auto" : "smooth" });
+  }
 }
 
 function activeQuestion() {
@@ -486,6 +574,7 @@ function renderQuestion() {
     index === total - 1 ? "Finish and debrief" : "Next prompt";
   updateQuestionHint();
   renderNoteCount(question.notes);
+  setSessionLocked(isExpiredInProgress(session));
 }
 
 function renderNoteCount(text) {
@@ -502,13 +591,18 @@ function currentGuide() {
 function updateQuestionHint() {
   const q = activeQuestion();
   if (!q) return;
-  const allowance = q.minutes ?? QUESTION_MINUTES;
+  const allowance = q.minutes > 0 ? q.minutes : QUESTION_MINUTES;
   const ms = liveSpentMs(q.spentMs, enteredAt, Date.now());
-  const used = spentMinutes(ms);
   const hint = $("#question-time-hint");
-  const text = `${allowance} min allowance · ${used} min used`;
+  const over = isOverTime(ms, allowance);
+  const text = `About ${allowance} min suggested · ${formatClock(ms)} used${over ? " · over time" : ""}`;
   if (hint.textContent !== text) hint.textContent = text;
-  hint.classList.toggle("over", isOverTime(ms, allowance));
+  hint.classList.toggle("over", over);
+  const bar = $("#question-time-progress");
+  const max = allowance * 60;
+  if (Number(bar.max) !== max) bar.max = max;
+  bar.value = Math.min(max, Math.floor(ms / 1000));
+  bar.classList.toggle("over", over);
 }
 
 function recordTime() {
@@ -600,39 +694,89 @@ function goToQuestion(index) {
   animateEntrance($(".question-content"));
 }
 
+function formatHms(totalSeconds) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function setPace(state) {
+  const wrap = $("#timer-wrap");
+  if (wrap.dataset.pace === state) return;
+  wrap.dataset.pace = state;
+  $("#pace-label").textContent = PACE_LABELS[state];
+}
+
 function updateTimer() {
   if (!session) return;
-  const ms = remainingMs(session);
-  const seconds = Math.ceil(ms / 1000);
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
-  $("#timer").textContent =
-    `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  $("#timer").classList.toggle("urgent", ms < 10 * 60_000);
-  $("#timer-progress").value = Math.max(
-    0,
-    Math.min(SESSION_MINUTES, ms / 60_000),
-  );
-  $("#timer-progress").setAttribute("aria-valuetext", `${formatDuration(ms)} left`);
-  const pace = paceFor(ms);
-  const wrap = $("#timer-wrap");
-  if (wrap.dataset.pace !== pace) {
-    wrap.dataset.pace = pace;
-    $("#pace-label").textContent = PACE_LABELS[pace];
+  const now = Date.now();
+  const timer = $("#timer");
+  if (!isTimed(session)) {
+    timer.textContent = formatHms(Math.floor(practicedMs(session, now, enteredAt) / 1000));
+    timer.classList.remove("urgent");
+    setTitle(documentTitle("session", { timed: false }));
+    setPace("untimed");
+    updateQuestionHint();
+    return;
   }
-  const m = milestoneFor(ms);
-  if (m < lastMilestone) {
-    $("#timer-announcer").textContent = `${m === 1 ? "1 minute" : m + " minutes"} left in the session.`;
-    lastMilestone = m;
+  const ms = remainingMs(session, now);
+  const paused = isPaused(session);
+  const plan = planStatus(session, now);
+  timer.textContent = formatHms(Math.ceil(ms / 1000));
+  timer.classList.toggle("urgent", !paused && ms < 10 * 60_000);
+  const bar = $("#timer-progress");
+  bar.value = Math.max(0, Math.min(SESSION_MINUTES, ms / 60_000));
+  bar.setAttribute("aria-valuetext", `${formatDuration(ms)} left${paused ? ", paused" : ""}`);
+  setPace(paceState(ms, { paused, behind: plan?.behind ?? 0 }));
+  if (plan) {
+    const text = `Planned now: question ${plan.plannedIndex + 1} of ${session.questions.length}`;
+    const planNow = $("#plan-now");
+    if (planNow.textContent !== text) planNow.textContent = text;
   }
+  const threshold = warningThreshold(ms);
+  if (threshold !== lastWarning) {
+    lastWarning = threshold;
+    const warning = $("#time-warning");
+    warning.textContent = warningText(threshold);
+    if (threshold === null) delete warning.dataset.tone;
+    else warning.dataset.tone = threshold >= 10 ? "notice" : "urgent";
+  }
+  setTitle(documentTitle("session", { ms, paused }));
   updateQuestionHint();
-  if (ms === 0) completeSession(true);
+  if (!paused && ms === 0) expireSession();
+}
+
+function togglePause() {
+  if (!session || !isTimed(session) || session.status !== "in-progress") return;
+  const now = Date.now();
+  const button = $("#pause-button");
+  if (isPaused(session)) {
+    session = resumeClock(session, now);
+    enteredAt = now;
+    button.textContent = "Pause clock";
+    $("#timer-announcer").textContent = `Clock running. ${formatDuration(remainingMs(session, now))} left.`;
+  } else {
+    recordTime();
+    session = pauseClock(session, now);
+    enteredAt = null;
+    button.textContent = isPaused(session) ? "Resume clock" : "Pause clock";
+    if (isPaused(session)) {
+      $("#timer-announcer").textContent = `Clock paused. ${formatDuration(remainingMs(session, now))} left.`;
+    }
+  }
+  persist();
+  renderLeaveHint();
+  updateTimer();
+  updateQuestionHint();
 }
 
 function completeSession(expired = false) {
   if (!session || session.status === "complete") return;
   settleConfirm?.(false);
+  $("#time-up").hidden = true;
+  setSessionLocked(false);
+  if (isPaused(session)) session = resumeClock(session, Date.now());
   if (!sessionView.hidden) {
     recordTime();
     saveQuestion();
@@ -667,6 +811,7 @@ function completeSession(expired = false) {
   });
   renderDebrief(summary);
   showView("finish");
+  setTitle(documentTitle("finish"));
 }
 
 function span(className, text) {
@@ -761,11 +906,21 @@ $("#next-button").addEventListener("click", () =>
     : goToQuestion(session.currentIndex + 1),
 );
 $("#finish-early").addEventListener("click", requestFinish);
+$("#pause-button").addEventListener("click", togglePause);
+$("#time-up-continue").addEventListener("click", () => completeSession(true));
 
 async function requestFinish() {
+  if (!session) return;
+  if (isExpiredInProgress(session)) {
+    completeSession(true);
+    return;
+  }
+  const text = isTimed(session)
+    ? `${formatDuration(remainingMs(session))} left on the clock. Finishing stops the timer and marks this session complete, so you can’t resume it. Your notes stay in the debrief.`
+    : "Finishing marks this untimed session complete, so you can’t resume it. Your notes stay in the debrief.";
   if (await confirmAction({
-    title: "Finish the interview now?",
-    text: "The timer stops and this session is marked complete. Your notes stay in the debrief.",
+    title: "Finish the session now?",
+    text,
     accept: "Finish and debrief",
   })) completeSession(false);
 }
@@ -780,9 +935,13 @@ function pauseTiming() {
 document.addEventListener("visibilitychange", () => {
   if (!session || sessionView.hidden) return;
   if (document.visibilityState === "hidden") pauseTiming();
-  else enteredAt = Date.now();
+  else if (enteredAt === null && !isPaused(session) && !isExpiredInProgress(session)) enteredAt = Date.now();
 });
 window.addEventListener("pagehide", pauseTiming);
+window.addEventListener("pageshow", () => {
+  if (!session || sessionView.hidden || isPaused(session) || isExpiredInProgress(session)) return;
+  if (enteredAt === null) enteredAt = Date.now();
+});
 
 $("#reveal-answer").addEventListener("click", () => {
   const q = activeQuestion();
