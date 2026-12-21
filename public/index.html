@@ -56,6 +56,7 @@
           </div>
           <div class="setup-panel">
             <h2>Choose your focus</h2>
+            <div id="resume-callout" class="resume-callout" hidden></div>
             <span class="field-label" id="track-label">Practice track</span>
             <div
               id="track-grid"
@@ -93,7 +94,6 @@
               </button>
             </div>
             <p id="editor-message" role="status"></p>
-            <div id="resume-callout" class="resume-callout" hidden></div>
           </div>
           <aside id="prep-brief" class="prep-brief" aria-labelledby="brief-title">
             <p class="eyebrow">Prep sheet</p>
@@ -115,6 +115,7 @@
               </section>
             </div>
             <p id="brief-history" class="brief-history" hidden></p>
+            <button id="history-button" type="button" class="text-button history-button" hidden>Past attempts</button>
           </aside>
         </section>
 
@@ -236,7 +237,11 @@
                 <div class="notes-bottom">
                   <span id="note-count">0 words</span>
                   <span>Private to this device</span>
+                  <button id="download-notes" type="button" class="text-button">Download notes</button>
+                  <span id="download-status" class="download-status" role="status"></span>
                 </div>
+                <label class="sr-only" for="notes-export">Notes in Markdown</label>
+                <textarea id="notes-export" class="debrief-text" readonly hidden></textarea>
               </div>
               <details class="rubric-card scorecard" id="rubric-details">
                 <summary>
@@ -273,11 +278,12 @@
             </aside>
           </div>
         </section>
-        <section id="finish-view" class="finish-view" hidden>
+        <section id="finish-view" class="finish-view" data-mode="live" hidden>
           <div class="finish-card">
-            <h1 tabindex="-1" aria-describedby="finish-summary">Session<br /><em>complete.</em></h1>
+            <h1 tabindex="-1" aria-describedby="finish-summary" id="finish-title">Session<br /><em>complete.</em></h1>
             <p id="finish-summary" class="finish-summary"></p>
             <div class="finish-stats" id="finish-stats"></div>
+            <p id="archive-status" class="archive-status" role="status"></p>
             <section id="debrief" class="debrief" aria-labelledby="debrief-title">
               <h2 id="debrief-title">Debrief</h2>
               <h3>Work on next</h3>
@@ -289,18 +295,34 @@
               <ol id="debrief-questions" class="debrief-questions"></ol>
               <div class="debrief-export">
                 <button id="copy-debrief" type="button" class="button button-quiet">Copy debrief as Markdown</button>
+                <button id="print-debrief" type="button" class="button button-quiet" hidden>Print debrief</button>
                 <span id="copy-status" role="status"></span>
                 <label class="sr-only" for="debrief-text">Debrief in Markdown</label>
                 <textarea id="debrief-text" class="debrief-text" readonly hidden></textarea>
               </div>
             </section>
             <div class="finish-actions">
-              <button id="return-home" class="button button-quiet">Back to studio</button>
-              <button id="new-session" class="button button-primary">Practice again</button>
+              <button id="return-home" type="button" class="button button-quiet">Back to studio</button>
+              <button id="finish-back-history" type="button" class="button button-quiet" hidden>Back to past attempts</button>
+              <button id="finish-history" type="button" class="button button-quiet">Past attempts</button>
+              <button id="new-session" type="button" class="button button-primary">Practice again</button>
             </div>
             <p class="privacy-note">
               Your notes, scores and history stay in this browser, on this device.
             </p>
+          </div>
+        </section>
+        <section id="history-view" class="history-view" hidden>
+          <div class="finish-card history-card">
+            <h1 id="history-title" tabindex="-1">Past attempts</h1>
+            <p id="history-context" class="history-context"></p>
+            <p id="history-status" class="history-status" role="status"></p>
+            <ol id="history-list" class="history-list"></ol>
+            <p id="history-empty" class="debrief-empty" hidden>No finished attempts yet at this level. Finish a session and it will appear here.</p>
+            <p id="history-cap" class="history-cap"></p>
+            <div class="finish-actions">
+              <button id="history-back" type="button" class="button button-quiet">Back to studio</button>
+            </div>
           </div>
         </section>
       </main>
@@ -318,7 +340,7 @@
           Spend 40 minutes on four opening questions and their follow-ups, then 80 minutes on four practical cases. Read the prep sheet first, try each prompt before opening any model answer, then score yourself against the interviewer’s criteria.
         </p>
         <p>
-          The session clock keeps running if you switch tabs or leave the session. It warns you when 30, 10, 5 and 1 minutes are left. Use Pause clock for a break, or choose Untimed before you begin. Notes, scores and session history are saved only in this browser. There are no accounts, analytics or backend, so your notes are never uploaded.
+          The session clock keeps running if you switch tabs or leave the session. It warns you when 30, 10, 5 and 1 minutes are left. Use Pause clock for a break, or choose Untimed before you begin. Notes, scores and past attempts are saved only in this browser. There are no accounts, analytics or backend, so your notes are never uploaded.
         </p>
         <button id="help-done" class="button button-primary">Got it</button>
       </div>
@@ -328,7 +350,8 @@
         <h2 id="confirm-title"></h2>
         <p id="confirm-text"></p>
         <div class="dialog-actions">
-          <button id="confirm-cancel" type="button" class="button button-quiet">Keep going</button>
+          <button id="confirm-cancel" type="button" class="button button-quiet">Cancel</button>
+          <button id="confirm-extra" type="button" class="button button-quiet" hidden></button>
           <button id="confirm-accept" type="button" class="button button-primary">Confirm</button>
         </div>
       </div>

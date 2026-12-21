@@ -15,9 +15,12 @@ Practice runs as a loop of brief, attempt, score and debrief. Before you start, 
 - Pause clock freezes a timed session for a break. Untimed, chosen before you begin, counts your practice time up with no deadline.
 - Warnings appear at 30, 10, 5 and 1 minutes left. When time is up, your notes become read-only and you open the debrief from there.
 - A pace check shows whether you are behind the plan, and a bar beside each prompt shows its suggested time.
-- The finish view gives a debrief with a work-on-next list and a copy-as-Markdown export.
-- History keeps a summary of the latest 30 finished sessions for each track and level, stored in this browser under the key `interview:history`.
-- Clearing site data removes it, along with your notes.
+- The studio remembers the last track and level you chose, under the key `interview:last`.
+- Where the browser cannot save, the save label says so, closing the tab asks first, and the session lives only in that tab and does not survive a reload. Download notes saves a Markdown file, or selects the text to copy where downloads are blocked. Without the Web Locks API, a tab that sees another tab change its session returns to the studio instead of editing it.
+- The finish view gives a debrief with a work-on-next list, your notes for each prompt, and copy-as-Markdown and print options.
+- Past attempts: a summary of the latest 30 finished sessions for each track and level is stored in this browser under the key `interview:history`. The full notes, scores and self-review of the latest 10 are kept under `interview:attempt:<id>`, one key per attempt. From the prep sheet you can open the list: View, copy and print are available for the latest 10, older attempts keep only their summary, and any attempt can be deleted. Deleting an attempt also removes it from your recent results.
+- Starting a new session asks first when it would replace an unfinished one, and offers to resume it instead.
+- Clearing site data removes everything the studio stores, including your notes.
 
 ## Run locally
 
