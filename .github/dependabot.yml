@@ -29,6 +29,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # pyee follows playwright's own range (playwright pins pyee below its next major).
+      - dependency-name: pyee
+        update-types: ['version-update:semver-major']
     groups:
       python:
         patterns: ['*']
