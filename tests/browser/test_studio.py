@@ -30,9 +30,12 @@ FIELD_IS_READABLE = """
 (el) => parseFloat(getComputedStyle(el).fontSize) >= 16
 """
 
+IS_ACTIVE_ELEMENT = """
+(el) => document.activeElement === el
+"""
+
 FOCUS_OUTLINE_IS_VISIBLE = """
 (el) => {
-  el.focus();
   const style = getComputedStyle(el);
   return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
 }
@@ -146,6 +149,13 @@ def test_welcome_and_session_layout(
     for selector in FIELDS:
         field = page.locator(selector)
         assert field.evaluate(FIELD_IS_READABLE), f"{selector} font size is under 16px"
+        # Reach the field the way a keyboard user does: the outline is drawn for
+        # :focus-visible only, which engines apply after key presses but not
+        # reliably after a script call to focus().
+        field.focus()
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Tab")
+        assert field.evaluate(IS_ACTIVE_ELEMENT), f"{selector} is not reachable by keyboard"
         assert field.evaluate(FOCUS_OUTLINE_IS_VISIBLE), f"{selector} has no visible focus outline"
     if width == 320:
         assert page.evaluate(NO_HORIZONTAL_SCROLL), "session view scrolls sideways at 320px"
