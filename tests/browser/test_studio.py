@@ -288,8 +288,8 @@ def test_storage_blocked_keeps_notes_downloadable(
     expect(state).to_contain_text(re.compile(r"^Not saved on this device"))
     shot(page, engine, "desktop", "light", "storage-blocked")
 
-    if engine != "chromium":
-        pytest.skip("Download events are asserted on Chromium only; WebKit may not emit them")
+    if engine == "webkit":
+        pytest.skip("WebKit may not emit download events")
     with page.expect_download() as download:
         page.click("#download-notes")
     name = download.value.suggested_filename
@@ -314,8 +314,6 @@ def test_without_web_locks_saves(new_page: NewPage, site_url: str, engine: str) 
 
 
 def test_forced_colors(new_page: NewPage, site_url: str, engine: str) -> None:
-    if engine != "chromium":
-        pytest.skip("Forced-colors emulation is exercised on Chromium only")
     page = new_page(forced_colors="active", install_clock=True)
     open_welcome(page, site_url)
     begin(page, "coding", "Mid-level")
