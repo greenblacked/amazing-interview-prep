@@ -9,6 +9,6 @@
     "check": "node --check public/app.mjs && node --check public/bank.mjs && node --check public/practice-cases.mjs && node --check public/session.mjs && node --check public/storage.mjs && node --check public/prep.mjs && node --check public/debrief.mjs && node --check public/theme.mjs && node --check public/theme-init.js && npm test && wrangler deploy --dry-run"
   },
   "devDependencies": {
-    "wrangler": "4.173.1"
+    "wrangler": "4.176.0"
   }
 }

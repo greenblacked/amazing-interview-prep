@@ -34,12 +34,12 @@ npm run dev
 
 Open the local URL printed by Wrangler. Only the static files under `public/` are served. The app has no runtime package dependencies, backend, analytics, or AI API billing.
 
-Browser tests: `tests/browser` runs in CI against the static files in Chromium and WebKit, with pinned Playwright browsers, and screenshots are attached to each run. To run them locally (optional):
+Browser tests: `tests/browser` runs in CI against the static files in Chromium, Firefox and WebKit, with pinned Playwright browsers, and screenshots are attached to each run. To run them locally (optional):
 
 ```sh
 python -m pip install --require-hashes --only-binary :all: -r .github/requirements/browser.txt
-python -m playwright install chromium webkit
-BROWSERS='chromium webkit' python -m pytest -p no:cacheprovider tests/browser
+python -m playwright install chromium firefox webkit
+BROWSERS='chromium firefox webkit' python -m pytest -p no:cacheprovider tests/browser
 ```
 
 ## Deployment
@@ -58,7 +58,7 @@ Pushes to `dev` and `stage` deploy those previews, and a `vMAJOR.MINOR.PATCH` ta
 
 ## Changes and releases
 
-Open feature PRs against dev. Promote dev to stage, then stage to main. CI runs four checks. `validate` runs the session tests and a Wrangler dry run, then repeats the dry run after an install without package install scripts, the mode the deploy job uses. `promotion` passes at once for a PR into dev. For a PR into stage or main it waits for the source branch's Deploy run to succeed, which can take about 20 minutes, then verifies that the preview serves the exact PR head SHA, the homepage, the Content-Security-Policy header and the JavaScript and CSS content types. `lint` runs actionlint and shellcheck. `browser` runs the browser tests in Chromium and WebKit and uploads their screenshots for seven days. A newer PR revision cancels its older run, and branch pushes are never cancelled. Use Actions → CI → Run workflow to recheck a branch manually. Deployment first reruns validation on the exact revision in a job without credentials, and only then starts the job that holds them. The Security workflow adds `gitleaks` (secrets in history and the working tree), `zizmor` (workflow audit) and `codeql` (code scanning, an advanced setup pinned by commit). Dependabot keeps actions, npm and the Python requirements current on dev. Every pull request into dev, stage and main must show these eight checks green before it can merge: `validate`, `promotion`, `lint`, `browser`, `gitleaks`, `zizmor`, `codeql` and "No co-author trailers in commits". They are required by the rulesets described under Repository settings, with merge commits only and every review thread resolved.
+Open feature PRs against dev. Promote dev to stage, then stage to main. CI runs four checks. `validate` runs the session tests and a Wrangler dry run, then repeats the dry run after an install without package install scripts, the mode the deploy job uses. `promotion` passes at once for a PR into dev. For a PR into stage or main it waits for the source branch's Deploy run to succeed, which can take about 20 minutes, then verifies that the preview serves the exact PR head SHA, the homepage, the Content-Security-Policy header and the JavaScript and CSS content types. `lint` runs actionlint and shellcheck. `browser` runs the browser tests in Chromium, Firefox and WebKit and uploads their screenshots for seven days. A newer PR revision cancels its older run, and branch pushes are never cancelled. Use Actions → CI → Run workflow to recheck a branch manually. Deployment first reruns validation on the exact revision in a job without credentials, and only then starts the job that holds them. The Security workflow adds `gitleaks` (secrets in history and the working tree), `zizmor` (workflow audit) and `codeql` (code scanning, an advanced setup pinned by commit). Dependabot keeps actions, npm and the Python requirements current on dev. Every pull request into dev, stage and main must show these eight checks green before it can merge: `validate`, `promotion`, `lint`, `browser`, `gitleaks`, `zizmor`, `codeql` and "No co-author trailers in commits". They are required by the rulesets described under Repository settings, with merge commits only and every review thread resolved.
 
 Tagged production deploys record the active Worker version first, verify the workers.dev hostname with bounded retries, and roll back to the recorded version automatically if the deploy or that check fails. The custom domain check only warns. A failed, cancelled or rolled-back tagged deploy opens or updates a "Production deploy failed" issue that links the run.
 
