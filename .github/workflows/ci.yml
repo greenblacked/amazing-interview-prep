@@ -101,7 +101,7 @@ jobs:
           fi
           shellcheck -- "${files[@]}"
 
-  # Real browsers run the static site in Chromium and WebKit. The test runner is installed
+  # Real browsers run the static site in Chromium, Firefox and WebKit. The test runner is installed
   # from a hash-locked requirements file. The browser builds are pinned by the Playwright
   # version, but their download is not hash-locked, which is accepted for CI only.
   browser:
@@ -123,11 +123,11 @@ jobs:
       - name: Install pinned browsers
         run: |
           set -Eeuo pipefail
-          python -m playwright install --with-deps chromium webkit
+          python -m playwright install --with-deps chromium firefox webkit
       - name: Run browser tests
         env:
           REQUIRE_BROWSER: '1'
-          BROWSERS: chromium webkit
+          BROWSERS: chromium firefox webkit
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           set -Eeuo pipefail

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
@@ -51,12 +52,23 @@ document.addEventListener('securitypolicyviolation', (e) => {
 });
 """
 
-# WebKit's CSP refuses the style element that Playwright injects while taking a
-# screenshot (caret and animation handling). The app has no inline styles.
-SCREENSHOT_STYLE_REFUSAL = (
-    "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' "
-    "does not appear in the style-src directive of the Content Security Policy."
-)
+# WebKit and Firefox refuse the style element that Playwright injects while taking a
+# screenshot (caret and animation handling) and log it to the console. The app has no
+# inline styles. WebKit's text is matched exactly. Firefox words and quotes the message
+# differently between releases, so it is matched by its Content-Security-Policy prefix
+# and the style-src directive it names. Chromium logs nothing, so it has no entry and
+# any console error there still fails the test.
+SCREENSHOT_STYLE_REFUSALS: dict[str, re.Pattern[str]] = {
+    "webkit": re.compile(
+        "^"
+        + re.escape(
+            "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' "
+            "does not appear in the style-src directive of the Content Security Policy."
+        )
+        + "$"
+    ),
+    "firefox": re.compile(r"^Content-Security-Policy:.*style-src.*$", re.DOTALL),
+}
 
 # Drops only style-src violations recorded during one screenshot call: entries
 # before `count` stay, and so does every other directive. It reports how many
@@ -137,7 +149,8 @@ def new_page(browser: Browser) -> Iterator[NewPage]:
         def on_console(message: ConsoleMessage) -> None:
             if message.type != "error":
                 return
-            if screenshots_in_flight and message.text == SCREENSHOT_STYLE_REFUSAL:
+            refusal = SCREENSHOT_STYLE_REFUSALS.get(browser.browser_type.name)
+            if screenshots_in_flight and refusal and refusal.search(message.text):
                 return
             if urlsplit(message.location.get("url", "")).path == "/favicon.ico":
                 return
